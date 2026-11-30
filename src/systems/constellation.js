@@ -29,15 +29,20 @@ for (const c of CONSTELLATIONS) {
 }
 export function constellationOfHip(hip) { return HIP_TO_CONSTEL.get(Number(hip)) ?? null; }
 
-/** 由英文星名反查（心宿二 Antares 等 POINT_STARS 没有 hip 字段时用） */
+/** 由星名反查（中英文都收；心宿二 / Antares 等无 hip 字段的 def 用） */
 const NAME_TO_CONSTEL = new Map();
 for (const c of CONSTELLATIONS) {
   for (const s of c.stars) {
     if (s.name) NAME_TO_CONSTEL.set(s.name.toLowerCase(), c.id);
+    if (s.zhName) NAME_TO_CONSTEL.set(s.zhName, c.id);
   }
 }
 export function constellationOfName(name) {
-  return name ? NAME_TO_CONSTEL.get(String(name).toLowerCase()) ?? null : null;
+  if (!name) return null;
+  const key = String(name).toLowerCase();
+  return NAME_TO_CONSTEL.get(key)
+    ?? NAME_TO_CONSTEL.get(key.replace(/（.*$/, '').trim())  // 「心宿二（天蝎座 α）」
+    ?? null;
 }
 
 /** 由 def 反查星座节点 id：优先 HIP，其次英文名，最后中文名 */
@@ -103,10 +108,40 @@ export function spectralColor(spect) {
   return 0xffffff;
 }
 
-/** 星名：优先正式名，否则拜耳名 + 星座缩写，最后 HIP 号 */
-function starLabel(star, abbr, en) {
-  if (star.name) return star.name;
-  if (star.bayer) return en ? `${star.bayer} ${abbr}` : `${abbr} ${star.bayer}`;
+// HYG bayer 缩写 → 希腊字母（中文语境下不用英文缩写，更不用拼音）。
+const BAYER_GREEK = {
+  Alp: 'α', Bet: 'β', Gam: 'γ', Del: 'δ', Eps: 'ε', Zet: 'ζ', Eta: 'η',
+  The: 'θ', Iot: 'ι', Kap: 'κ', Lam: 'λ', Mu: 'μ', Nu: 'ν', Xi: 'ξ',
+  Omi: 'ο', Pi: 'π', Rho: 'ρ', Sig: 'σ', Tau: 'τ', Ups: 'υ', Phi: 'φ',
+  Chi: 'χ', Psi: 'ψ', Ome: 'ω',
+};
+const SUPERSCRIPT = { 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵' };
+
+/** 拜耳名中文写法：Alp → α，Gam-2 → γ²；前缀取中文星座名 */
+function bayerZh(bayer, zhConstellation) {
+  const m = /^([A-Za-z]+)(?:-(\d))?$/.exec(bayer || '');
+  if (!m || !BAYER_GREEK[m[1]]) return '';
+  const letter = BAYER_GREEK[m[1]];
+  const seq = m[2] ? SUPERSCRIPT[m[2]] ?? m[2] : '';
+  return `${zhConstellation} ${letter}${seq}`;
+}
+
+/**
+ * 星名按语言走不同体系，不混用：
+ *  · 英文 → 英文正式名（Antares / Rigel），否则拜耳缩写 + 星座缩写。
+ *  · 中文 → 中国传统星官名（心宿二 / 井宿八 / 北斗五），否则中文拜耳名
+ *    （半人马座 α）——中国古星官只覆盖北天与部分南天，南天新星座无传统名，
+ *    不编造也不用拼音，回退到规范的中文拜耳写法。
+ */
+function starLabel(star, c, en) {
+  if (en) {
+    if (star.name) return star.name;
+    if (star.bayer) return `${star.bayer} ${c.abbr}`;
+    return `HIP ${star.hip}`;
+  }
+  if (star.zhName) return star.zhName;
+  const bz = bayerZh(star.bayer, c.zh);
+  if (bz) return bz;
   return `HIP ${star.hip}`;
 }
 
@@ -131,8 +166,8 @@ export function makeConstellationView(nodeId) {
     const size = starDisplaySize(s.mag) * 0.55;   // 缩小点径，保留亮暗差别
     return {
       id: `hip_${s.hip}`,
-      name: starLabel(s, c.abbr, en),
-      nameEn: starLabel(s, c.abbr, true),
+      name: starLabel(s, c, en),
+      nameEn: starLabel(s, c, true),
       star: true,
       pointOnly: true,
       fixedSize: size,

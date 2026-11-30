@@ -1,16 +1,18 @@
 /**
  * 星座视角数据构建：从 astro-catalog-db 的 HYG 权威表提取 88 星座亮星，
- * 并用 Stellarium 的传统星图连线（constellationship.fab）连接成图案。
+ * 并用 Stellarium 的传统星图连线连接成图案，同时注入中国传统星名。
  *
  * 数据性质（务必区分）：
  *  · 恒星位置/星等/光谱 = HYG v3.7（Hipparcos/Yale/Gliese）—— 观测事实。
  *  · 星座归属 con = HYG 的 IAU 88 星座分区 —— 权威边界。
- *  · 连线 = Stellarium skycultures/modern_iau/constellationship.fab
+ *  · 连线 = Stellarium skycultures/modern_iau/index.json 的 lines
  *           —— 西方传统星图约定，IAU 不定义连线，非观测事实。
+ *  · zhName = Stellarium skycultures/chinese/star_names.zh_CN.fab 的
+ *            HIP ↔ 中国星官名（心宿二 / 井宿八 / 北河三 等）——文化命名约定。
  *
  * 用法：node scripts/fetch-constellations.mjs [--offline]
- *  默认从上游下载连线并缓存到 scripts/cache/；--offline 只用缓存。
- *  连线缺失不会编造：对应星座 edges 为空，自检会报出。
+ *  默认从上游下载并缓存到 scripts/cache/；--offline 只用缓存。
+ *  连线/星名缺失不会编造：连线为空的星座自检会报出，无中国星名的星 zhName 为空。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SQLITE = path.resolve(ROOT, '../../astro-catalog-db/data/db/astro.sqlite');
 const CACHE = path.join(ROOT, 'scripts/cache/stellarium-modern-iau-index.json');
+const ZH_CACHE = path.join(ROOT, 'scripts/cache/stellarium-chinese-star-names.fab');
 const OUT = path.join(ROOT, 'src/data/constellations.js');
 const PY = 'C:/Users/99432/.venv/Scripts/python.exe';
 
@@ -29,6 +32,9 @@ const MAG_LIMIT = 6.5;
 const INDEX_URL =
   'https://api.github.com/repos/Stellarium/stellarium/contents/' +
   'skycultures/modern_iau/index.json?ref=master';
+const ZH_URL =
+  'https://api.github.com/repos/Stellarium/stellarium/contents/' +
+  'skycultures/chinese/star_names.zh_CN.fab?ref=master';
 
 // IAU 88 星座：缩写 → [中文名, 英文名]（《天文学名词》标准译名）
 export const CONSTEL_NAMES = {
@@ -90,24 +96,66 @@ function parseIndex(raw) {
   return out;
 }
 
-async function getIndex(offline) {
-  if (fs.existsSync(CACHE)) return fs.readFileSync(CACHE, 'utf8');
-  if (offline) throw new Error('离线模式且缓存不存在：' + CACHE);
-  // GitHub API 的 contents 返回 base64；用 Python + 代理拉（Node fetch 在本机代理下不稳）。
+// GitHub API 的 contents 返回 base64；用 Python + 代理拉（Node fetch 在本机代理下不稳）。
+function downloadText(url) {
   const code = `
 import urllib.request, json, base64, sys
-url = ${JSON.stringify(INDEX_URL)}
+url = ${JSON.stringify(url)}
 proxy = urllib.request.ProxyHandler({'https': 'http://127.0.0.1:63536'})
 op = urllib.request.build_opener(proxy)
 req = urllib.request.Request(url, headers={'User-Agent': 'astro-build'})
 d = json.load(op.open(req, timeout=40))
 sys.stdout.write(base64.b64decode(d['content']).decode('utf8'))
 `;
-  const raw = execFileSync(PY, ['-c', code], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  JSON.parse(raw); // 校验格式
-  fs.mkdirSync(path.dirname(CACHE), { recursive: true });
-  fs.writeFileSync(CACHE, raw, 'utf8');
+  return execFileSync(PY, ['-c', code], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+}
+
+function getCached(cachePath, url, offline, validate) {
+  if (fs.existsSync(cachePath)) return fs.readFileSync(cachePath, 'utf8');
+  if (offline) throw new Error('离线模式且缓存不存在：' + cachePath);
+  const raw = downloadText(url);
+  validate(raw);
+  fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+  fs.writeFileSync(cachePath, raw, 'utf8');
   return raw;
+}
+
+function getIndex(offline) {
+  return getCached(CACHE, INDEX_URL, offline, (raw) => {
+    if (!Array.isArray(JSON.parse(raw).constellations)) throw new Error('index.json 缺少 constellations 数组');
+  });
+}
+
+// Stellarium chinese/star_names.zh_CN.fab：每行 `HIP|_("中文名") 置信度`。
+// 一颗星可能有多个名字（心宿二 / 大火），优先取「X宿N」式的星官名，
+// 其次取第一个不含问号的名字（问号 = 上游存疑）。
+function parseChineseNames(raw) {
+  const map = new Map();
+  const re = /(\d+)\|_\("([^"]+)"\)/g;
+  let m;
+  while ((m = re.exec(raw))) {
+    const hip = Number(m[1]);
+    const name = m[2];
+    if (!map.has(hip)) map.set(hip, []);
+    map.get(hip).push(name);
+  }
+  const pick = (arr) => {
+    const official = arr.find((n) => /宿[一二三四五六七八九十]/.test(n) && !n.includes('?'));
+    if (official) return official;
+    // Stellarium 用尾部 ? 标记「星名存疑」（置信度=2），不是名字的一部分；
+    // 展示时去掉问号，避免界面上出现「四辅四?」这种不伦不类的标签。
+    const clean = (n) => n.replace(/[?？]+$/, '').trim();
+    return clean(arr.find((n) => !n.includes('?')) ?? arr[0]);
+  };
+  const out = new Map();
+  for (const [hip, arr] of map) out.set(hip, pick(arr));
+  return out;
+}
+
+function getChineseNames(offline) {
+  return parseChineseNames(getCached(ZH_CACHE, ZH_URL, offline, (raw) => {
+    if (!/(\d+)\|_\("/.test(raw)) throw new Error('中国星名文件不是 fab 格式');
+  }));
 }
 
 function readHyg() {
@@ -125,7 +173,7 @@ print(json.dumps(rows, ensure_ascii=False))
   return JSON.parse(execFileSync(PY, ['-c', code], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 }
 
-function build(rows, edgesByAbbr) {
+function build(rows, edgesByAbbr, zhNames) {
   const byHip = new Map();
   const constellations = {};
   for (const [hip, proper, bayer, abbr, ra, dec, mag, spect] of rows) {
@@ -134,6 +182,7 @@ function build(rows, edgesByAbbr) {
       hip: Number(hip),
       con: abbr,   // 遍历时 abbr 就是这颗星的 HYG con
       name: proper || '',
+      zhName: zhNames.get(Number(hip)) || '',
       bayer: bayer || '',
       ra: +(Number(ra) * 15).toFixed(6),
       dec: Number(dec),
@@ -183,6 +232,8 @@ function build(rows, edgesByAbbr) {
  *  · ra 已由小时制 ×15 转为十进制度。
  *  · stars[].con 是 HYG 给出的真实星座归属；跨星座连线的端点会被并入
  *    stars（con 不同），用 memberCount/borrowedCount 区分，不冒充该星座成员。
+ *  · stars[].zhName = Stellarium chinese/star_names.zh_CN.fab 的中国星官名；
+ *    空串表示上游无对应记录，展示层必须回退到拜耳名，不能编造。
  *  · CELESTIAL_RADIUS 是投影球半径（场景单位），不代表真实距离。
  */
 export const CELESTIAL_RADIUS = ${CELESTIAL_RADIUS};
@@ -193,13 +244,15 @@ export const CONSTELLATIONS = `;
   const totalStars = out.reduce((s, c) => s + c.stars.length, 0);
   const totalEdges = out.reduce((s, c) => s + c.edges.length, 0);
   const noLines = out.filter((c) => c.edges.length === 0).map((c) => c.abbr);
+  const zhCount = out.reduce((s, c) => s + c.stars.filter((x) => x.zhName).length, 0);
   console.log(`星座数: ${out.length} / 88`);
-  console.log(`亮星数: ${totalStars}`);
+  console.log(`亮星数: ${totalStars}（有中国星名 ${zhCount}）`);
   console.log(`连线段: ${totalEdges}`);
   console.log(`无连线: ${noLines.join(', ') || '无'}`);
   console.log(`输出: ${OUT}`);
 }
 
 const offline = process.argv.includes('--offline');
-getIndex(offline).then((raw) => build(readHyg(), parseIndex(raw)))
+Promise.all([getIndex(offline), getChineseNames(offline)])
+  .then(([raw, zhNames]) => build(readHyg(), parseIndex(raw), zhNames))
   .catch((e) => { console.error(e); process.exit(1); });

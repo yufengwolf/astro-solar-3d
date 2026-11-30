@@ -50,6 +50,7 @@
     "build:deep": "node scripts/build-deep.mjs",
     "check:deep": "node scripts/check-deep.mjs",
     "check:constellations": "node scripts/check-constellations.mjs",
+    "check:constel-names": "node scripts/check-constellation-names-browser.mjs",
     "gen:constellations": "node scripts/fetch-constellations.mjs"
   },
   "devDependencies": {

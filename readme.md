@@ -113,7 +113,8 @@
 - 相机固定在天球球心，拖动鼠标转头；星点按真实 J2000 赤经赤纬投影到天球面，**方向真实、距离不代表物理距离**。
 - 连线取 Stellarium `modern_iau` 的传统星图图案——西方约定，IAU 只划分星座边界、不定义连线，属非观测事实，已在数据文件头标明。
 - 星表来自 HYG v3.7 权威数据（mag ≤ 6.5，88 星座 8,883 颗星 / 838 段连线）；跨星座借用的连线端点保留其真实 `con` 归属，不冒充本星座成员。
-- 数据由 `npm run gen:constellations` 从 `astro-catalog-db` 的 SQLite 生成；上游连线缓存于 `scripts/cache/`，可用 `--offline` 离线重建。自检 `npm run check:constellations`，浏览器实测 `node scripts/check-constellations-browser.mjs`（需先跑 `node scripts/_serve.mjs` 与 CDP Chrome）。
+- **星名分语言、不混用**：英文模式用英文正式名（Antares / Rigel）；中文模式用中国传统星官名（心宿二 / 尾宿八 / 井宿三 / 北斗五），取自 Stellarium `chinese/star_names.zh_CN.fab`（2,838 颗有传统名）。中国古星官只覆盖北天与部分南天，南天新星座（如唧筒座）没有传统名时回退到规范中文拜耳写法（半人马座 α），**不用拼音、不编造**。
+- 数据由 `npm run gen:constellations` 从 `astro-catalog-db` 的 SQLite 生成；连线与中国星名缓存于 `scripts/cache/`，可用 `--offline` 离线重建。自检 `npm run check:constellations`，浏览器实测 `node scripts/check-constellations-browser.mjs` 与 `npm run check:constel-names`（后者需先跑 `node scripts/_serve.mjs` 与 CDP Chrome）。
 
 ### 视觉尺度原则：分尺度画，不夸大也不省事
 

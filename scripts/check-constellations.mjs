@@ -34,7 +34,14 @@ for (const c of CONSTELLATIONS) {
   if (c.edges.length === 0) fail(`${c.id} 没有连线（Stellarium 数据缺失？）`);
 
   const hips = new Set(c.stars.map((s) => s.hip));
+  let zhCount = 0;
   for (const s of c.stars) {
+    if (typeof s.zhName === 'string') zhCount++;
+    else fail(`${c.id} HIP ${s.hip} 缺 zhName 字段`);
+    // 中国星名必须是汉字开头（含 CJK 扩展区，如 𫓧锧），不允许英文或拼音混入
+    if (s.zhName && !/^\p{Script=Han}/u.test(s.zhName)) {
+      fail(`${c.id} HIP ${s.hip} 中国星名不是汉字: ${s.zhName}`);
+    }
     if (!Number.isInteger(s.hip) || s.hip <= 0) fail(`${c.id} 非法 HIP: ${s.hip}`);
     if (!(s.ra >= 0 && s.ra < 360)) fail(`${c.id} HIP ${s.hip} ra 越界: ${s.ra}`);
     if (!(s.dec >= -90 && s.dec <= 90)) fail(`${c.id} HIP ${s.hip} dec 越界: ${s.dec}`);
@@ -46,6 +53,7 @@ for (const c of CONSTELLATIONS) {
   for (const [a, b] of c.edges) {
     if (!hips.has(a) || !hips.has(b)) fail(`${c.id} 连线端点不在星表: ${a}-${b}`);
   }
+  if (zhCount !== c.stars.length) fail(`${c.id} zhName 字段覆盖不全: ${zhCount}/${c.stars.length}`);
   totalStars += c.stars.length;
   totalEdges += c.edges.length;
 
@@ -98,6 +106,19 @@ if (constellationOfDef({ name: '心宿二（天蝎座 α）', ra: 247.3519, dec:
 if (constellationOfDef({ name: '北极星（勾陈一）', ra: 37.9542, dec: 89.2642 }) !== 'umi') fail('北极星坐标反查失败');
 if (constellationOfDef({ name: '天狼星', ra: 101.2872, dec: -16.7161 }) !== 'cma') fail('天狼星坐标反查失败');
 ok(`反查用例 ${cases.length + 2} 项通过`);
+
+// 中国传统星名抽查（英文模式走英文 proper，中文模式必须走星官名）
+const zhCases = [
+  ['sco', 80763, '心宿二'],   // Antares
+  ['ori', 27989, '参宿四'],   // Betelgeuse
+  ['gem', 31681, '井宿三'],   // Alhena
+  ['uma', 62956, '北斗五'],   // Alioth
+];
+for (const [id, hip, expect] of zhCases) {
+  const star = CONSTELLATIONS.find((c) => c.id === id).stars.find((s) => s.hip === hip);
+  if (!star || star.zhName !== expect) fail(`${id} HIP ${hip} 中国星名应为 ${expect}，实际 ${star?.zhName}`);
+}
+ok(`中国星名用例 ${zhCases.length} 项通过`);
 
 if (spectralColor('M1Ib') === spectralColor('B0V')) fail('光谱配色未区分 O/B 与 M');
 
