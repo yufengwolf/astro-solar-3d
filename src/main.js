@@ -585,28 +585,63 @@ export function start(system) {
   // 天球视角：相机固定在球心，只能「转头」看不同方向（OrbitControls 的
   // rotate 是绕 target 转相机，会把相机移出球心，所以整个禁掉，用下面的
   // 独立拖拽直接改视线方向 target）。
+  let skyDrag = null;
   if (system.lockCamera) {
     controls.enabled = false;
     const R = system.celestial.radius;
-    let dragging = false, lastX = 0, lastY = 0;
     const dom = renderer.domElement;
+    let dragging = false, lastX = 0, lastY = 0, moved = 0;
+    let vx = 0, vy = 0;   // 惯性角速度（弧度/帧）
+
+    // 转动视线。THREE.Spherical: theta 绕 +Y 从 +Z 转向 +X，phi 从 +Y 往下。
+    // 相机在原点朝 target 看：theta 增大 → 天空向屏幕右移；phi 增大 → 天空上移。
+    // 所以「抓住天空拖」= 向右拖加 theta、向下拖减 phi（两者同向跟手）。
+    const turn = (dTheta, dPhi) => {
+      const sph = new THREE.Spherical().setFromVector3(controls.target.clone().normalize());
+      sph.theta += dTheta;
+      // 离极点留 7° 余量：贴近 ±Y 时 lookAt 的默认 up 会突然翻转画面。
+      sph.phi = Math.max(0.12, Math.min(Math.PI - 0.12, sph.phi + dPhi));
+      controls.target.setFromSpherical(sph).multiplyScalar(R);
+    };
+    // 灵敏度按当前 fov 与画布高度自适应：拖一屏约转 1.5 个视场角。
+    // 旧的固定 0.004 rad/px 在 50° fov 下拖 100px 就转 23°，星座一拖就飞出去。
+    const speed = () => (camera.fov * Math.PI / 180) / Math.max(400, window.innerHeight) * 1.5;
+
     dom.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      dragging = true; moved = 0;
+      lastX = e.clientX; lastY = e.clientY;
+      vx = vy = 0;
+      dom.setPointerCapture?.(e.pointerId);
     });
-    window.addEventListener('pointerup', () => { dragging = false; });
-    window.addEventListener('pointermove', (e) => {
+    dom.addEventListener('pointermove', (e) => {
       if (!dragging) return;
       const dx = e.clientX - lastX, dy = e.clientY - lastY;
       lastX = e.clientX; lastY = e.clientY;
-      const v = controls.target.clone().normalize();
-      const sph = new THREE.Spherical().setFromVector3(v);
-      sph.theta -= dx * 0.004;
-      sph.phi = Math.max(0.05, Math.min(Math.PI - 0.05, sph.phi - dy * 0.004));
-      controls.target.setFromSpherical(sph).multiplyScalar(R);
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved < 4) return;   // 死区：点星点时先别转，避免信息卡误触
+      const dt = dx * speed(), dp = -dy * speed();
+      turn(dt, dp);
+      vx = dt; vy = dp;
     });
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      dom.releasePointerCapture?.(e.pointerId);
+    };
+    dom.addEventListener('pointerup', endDrag);
+    dom.addEventListener('pointercancel', endDrag);
     // 触控板双指缩放也禁掉：视角跨度固定，转动即可看完整幅图案。
     dom.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+
+    skyDrag = {
+      stop() { vx = vy = 0; },
+      inertia() {
+        if (dragging || (Math.abs(vx) < 1e-5 && Math.abs(vy) < 1e-5)) return;
+        turn(vx, vy);
+        vx *= 0.92; vy *= 0.92;   // 松手后缓慢停下，与其他页的 damping 手感一致
+      },
+    };
   }
 
   // ---------- 取景范围（多视角）----------
@@ -795,6 +830,22 @@ export function start(system) {
     }
     nodes.push(node);
     byId.set(def.id, node);
+  }
+
+  // 天球经纬网：赤纬圈 + 赤经圈，极淡。仅作转头时的空间参照——
+  // 球心视角没有视差，没有参照物时星图看起来像一张平移的贴纸。
+  if (system.celestialGrid?.length) {
+    const pts = [];
+    for (const [a, b] of system.celestialGrid) pts.push(...a, ...b);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const grid = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+      color: 0x7d93c4, transparent: true, opacity: 0.14,
+      toneMapped: false, depthWrite: false,
+    }));
+    grid.frustumCulled = false;
+    grid.name = 'celestial:grid';
+    scene.add(grid);
   }
 
   // 星座天球连线：Stellarium 传统星图的 HIP 边对，已由工厂转成天球上的
@@ -2494,6 +2545,7 @@ export function start(system) {
       // 天球视角：相机固定在球心，OrbitControls 的 update() 会把它拉回
       // target 周围（实测会漂到 target×0.98），所以整个跳过；
       // 视线方向由上面的 pointermove 直接改 controls.target。
+      skyDrag?.inertia();
       camera.position.set(0, 0, 0);
       camera.lookAt(controls.target);
     } else {
@@ -2740,6 +2792,24 @@ export function start(system) {
     : (params.get('body') || params.get('focus') || location.hash.slice(1));
   const scaleParam = params.get('scale');
 
+  // 星座天球视角的单星深链（?body=hip_<HIP>）：只把视线转到该星方向。
+  // 绝不能走 focusInstant()/TIERS 那套——那是公转页的规矩，会把相机从球心
+  // 飞到天体旁边并启动跟随；天球页相机必须锁在原点，否则投影图案整个散掉。
+  let constelFocused = false;
+  if (system.celestial && /^hip_\d+$/.test(String(focusId ?? ''))) {
+    const def = infoById.get(focusId);
+    if (def?.celestialPos) {
+      skyDrag?.stop();
+      controls.target.set(def.celestialPos[0], def.celestialPos[1], def.celestialPos[2]);
+      camera.position.set(0, 0, 0);
+      camera.lookAt(controls.target);
+      selected = def;
+      setActiveShowcase(focusId);
+      showInfo(def);
+      constelFocused = true;
+    }
+  }
+
   // 即时到位（不走相机飞行）：外链打开或改 hash 时要立刻看到天体，而不是等几秒飞过去。
   // 复现「点击该天体后」的界面：相机对准、镜头随行、菜单高亮、信息卡展开。
   function focusInstant(id) {
@@ -2809,7 +2879,7 @@ export function start(system) {
       highlightNav(focusId);
       showInfo(def);
     }
-  } else if (focusId) {
+  } else if (focusId && !constelFocused) {
     focusInstant(focusId);
   }
 
@@ -2817,6 +2887,16 @@ export function start(system) {
   window.addEventListener('hashchange', () => {
     const id = resolveBody(location.hash)?.id ?? location.hash.slice(1);
     if (!id || !infoById.has(id)) return;
+    const def = infoById.get(id);
+    if (system.celestial && def?.celestialPos) {
+      skyDrag?.stop();
+      controls.target.set(...def.celestialPos);
+      camera.position.set(0, 0, 0);
+      camera.lookAt(controls.target);
+      selected = def;
+      showInfo(def);
+      return;
+    }
     if (TIERS) selectBody(id, { close: true });
     else focusInstant(id);
   });

@@ -44,7 +44,7 @@ async function memberDest(memberId) {
   if (memberId.startsWith('lg-')) {
     return `cosmos.html?node=localgroup&body=${encodeURIComponent(memberId)}`;
   }
-  if (!/^(2mrs|grb)-/.test(memberId)) return null;
+  if (!/^(2mrs|grb)-/.test(memberId) && !memberId.startsWith('hip_')) return null;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4000);

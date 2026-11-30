@@ -36,6 +36,7 @@
 | 3D 页面 | `<页面>` / `go.html?page=<key>` | `/galaxy`、`/go?page=galaxy`（介绍「银河系」整页） |
 | 宇宙层级节点 | `cosmos.html?node=<ID>` / `go.html?node=<ID>` | `/go?node=milkyway`、`/cosmos?node=localgroup`、`/cosmos?node=andromeda` |
 | 单个天体 | `<页面>?body=<ID>` / `go.html?body=<ID>` | `/solar?body=earth`、`/jupiter?body=europa`、`/galaxy?body=proxima` |
+| 星座锚点星 | `cosmos.html?body=hip_<HIP>` / `go.html?body=hip_<HIP>` | `/cosmos?body=hip_80763`（心宿二，自动落到天蝎座视角并对准该星） |
 | iframe 精简界面 | 追加 `&embed=1` | `/solar?body=earth&embed=1`（隐藏导航 / 菜单 / 控制面板） |
 | 英文界面 | 追加 `&lang=en` | `/solar?body=earth&embed=1&lang=en` |
 | 锚点别名 | `<页面>#<ID>` | `/solar#earth`（不刷新页面即可切换天体） |
@@ -47,8 +48,8 @@
 - 银河系页的深空天体会按真实距离自动切到对应比例尺档；太阳系页聚焦本身已把相机放到天体旁，`?view=` 与 `?body=` 同时出现时以 `body` 为准。
 - **恒星外链直达会落到真实尺度特写**：`/galaxy?body=proxima` 打开时自动把镜头放到该恒星 **9 倍真实半径**外，直接看到球面而不是一个针尖；镜头会自动摆到「能看见远处背景星群」的方位，滚轮连续缩放、不跳档（详见下方「恒星真实尺度与三维背景」）。
 - **跟随镜头**：聚焦后不再暂停全场——时间照常推进，镜头随选中天体沿轨道平移并共转，背景与其它天体持续运动。控制面板的「跟随运动」可关掉以退回冻结观察；共转数学在 `src/follow.js`，`npm run check:follow` 校验。
-- **清单**：`/links.html` 可搜索、一键复制完整地址或 `<iframe>` 代码（自动套用当前站点前缀）；`/links.json` 是同一份机器可读数据（`pages` / `nodes` / `bodies` 三段，`version: 2`）。当前 **130 个天体 / 9 个 3D 页面 / 28 个层级节点**。
-- 清单由 `scripts/gen-deeplinks.mjs` 从真实 system 配置与 `src/universe.js` 注册表生成，`npm run build` / `npm run dev` 前自动跑；新增天体或星系只需改配置，链接自动进表。`npm run check:deeplinks` 校验三层清单与配置一致、ID 唯一、URL 契约正确。
+- **清单**：`/links.html` 可搜索、一键复制完整地址或 `<iframe>` 代码（自动套用当前站点前缀）；`/links.json` 是同一份机器可读数据（`pages` / `nodes` / `bodies` / `members` 四段，`version: 2`）。当前 **210 个天体 / 9 个 3D 页面 / 144 个层级节点 / 4209 个星表成员**（含 745 颗星座锚点星）。
+- 清单由 `scripts/gen-deeplinks.mjs` 从真实 system 配置与 `src/universe.js` 注册表生成，`npm run build` / `npm run dev` 前自动跑；新增天体或星系只需改配置，链接自动进表。`npm run check:deeplinks` 校验四层清单与配置一致、ID 唯一、URL 契约正确。
 - 旧的 `overview.html` 已改名为 **`solar.html`**（与 `galaxy` / `cosmos` 命名一致），旧地址不再可用。
 
 ---
@@ -110,7 +111,9 @@
 
 点开一颗亮星（如心宿二）的信息卡，会出现「查看天蝎座 →」按钮；也可直接用 `cosmos.html?node=sco`（`go.html?node=sco` 同样可达）。这不是物理三维结构，而是**站在地球抬头看天空**的投影视角：
 
-- 相机固定在天球球心，拖动鼠标转头；星点按真实 J2000 赤经赤纬投影到天球面，**方向真实、距离不代表物理距离**。
+- 相机固定在天球球心，拖动鼠标转头；星点按真实 J2000 赤经赤纬投影到天球面，**方向真实、距离不代表物理距离**。拖拽是「抓住天空」：向右 / 向下拖，星图跟着向右 / 向下走，松手有惯性；灵敏度按视场角自适应，点星点不会误转。
+- 淡色天球经纬网（赤纬 0/±30/±60°、赤经每 30°）只作转头时的空间参照：球心视角没有视差，无参照物时星图看起来像平移的贴纸。网格不代表物理结构、不参与拾取。
+- **单星深链**：88 星座里 745 颗可点锚点星都有稳定链接，`/cosmos?body=hip_80763`（心宿二）或 `/go?body=hip_80763` 会直达天蝎座视角、把视线对准该星并展开信息卡；它只转视线，不会把相机移出球心。可在 `/links.html` 的「星座锚点星」分组里检索复制。
 - 连线取 Stellarium `modern_iau` 的传统星图图案——西方约定，IAU 只划分星座边界、不定义连线，属非观测事实，已在数据文件头标明。
 - 星表来自 HYG v3.7 权威数据（mag ≤ 6.5，88 星座 8,883 颗星 / 838 段连线）；跨星座借用的连线端点保留其真实 `con` 归属，不冒充本星座成员。
 - **星名分语言、不混用**：英文模式用英文正式名（Antares / Rigel）；中文模式用中国传统星官名（心宿二 / 尾宿八 / 井宿三 / 北斗五），取自 Stellarium `chinese/star_names.zh_CN.fab`（2,838 颗有传统名）。中国古星官只覆盖北天与部分南天，南天新星座（如唧筒座）没有传统名时回退到规范中文拜耳写法（半人马座 α），**不用拼音、不编造**。

@@ -28,6 +28,8 @@ import { LG_GALAXIES } from '../src/data/galaxies.js';
 import { TWO_MRS_GROUPS } from '../src/data/2mrs.js';
 import { HCBG_MEMBERS } from '../src/data/deep/registry.js';
 import { cosmicVec } from '../src/data/cosmic-structures.js';
+import { CONSTELLATIONS } from '../src/data/constellations.js';
+import { anchorStarsOf, starLabel } from '../src/systems/constellation.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, '..');
@@ -226,6 +228,25 @@ for (const g of HCBG_MEMBERS) {
   });
 }
 
+// 星座天球视角的锚点星（HYG v3.7 mag<=6.5 中的连线端点 + mag<=2.2 亮星）。
+// 这些星不是宇宙层级里的物理节点，只在星座视角页里可点；深链落点是
+// cosmos.html?node=<星座>&body=hip_<HIP>，由 main.js 直接转视线到该星方向。
+// 筛选复用 anchorStarsOf()，与 makeConstellationView() 严格同源。
+for (const c of CONSTELLATIONS) {
+  for (const s of anchorStarsOf(c)) {
+    addMember({
+      id: `hip_${s.hip}`,
+      nativeId: String(s.hip),
+      name: starLabel(s, c, false),
+      en: starLabel(s, c, true),
+      kind: 'star', kindName: '星座锚点星',
+      node: c.id, nodeName: c.zh,
+      source: 'HYG v3.7 · J2000 方向 + Stellarium modern_iau 连线',
+      mag: s.mag, ra: s.ra, dec: s.dec, bayer: s.bayer ?? '', zhName: s.zhName ?? '',
+    });
+  }
+}
+
 const json = JSON.stringify(payload, null, 2) + '\n';
 const publicPayload = { ...payload, members };
 
@@ -242,8 +263,8 @@ writeFileSync(
 );
 
 rmSync(TMP, { recursive: true, force: true });
-const byKind = { lg: 0, '2mrs': 0, grb: 0 };
+const byKind = { lg: 0, '2mrs': 0, grb: 0, star: 0 };
 for (const m of members) byKind[m.kind]++;
 console.log(`深链清单已生成：${bodies.length} 个天体 / ${pages.length} 个 3D 页面 / ${nodes.length} 个层级节点 / `
-  + `${members.length} 个动态成员（LG ${byKind.lg} · 2MRS ${byKind['2mrs']} · GRB ${byKind.grb}）`
+  + `${members.length} 个动态成员（LG ${byKind.lg} · 2MRS ${byKind['2mrs']} · GRB ${byKind.grb} · 星座星 ${byKind.star}）`
   + ' → src/data/deeplinks.json、static/links.{json,html}');

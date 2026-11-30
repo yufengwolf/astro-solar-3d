@@ -12,6 +12,8 @@ import DATA from '../src/data/deeplinks.js';
 import { resolveBody, bodyHref } from '../src/deeplinks.js';
 import { NODES, resolveCurrentId } from '../src/universe.js';
 import { ENTRIES } from '../vite.base.js';
+import { CONSTELLATIONS } from '../src/data/constellations.js';
+import { anchorStarsOf } from '../src/systems/constellation.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, '..');
@@ -164,8 +166,24 @@ for (const m of MEMBERS) {
   if (m.shortGoUrl !== `go.html?body=${encId}`) fail(`动态成员 ${m.id} 的裸 ID 链接错误: ${m.shortGoUrl}`);
   if (!m.name || !m.kindName || !m.source) fail(`动态成员 ${m.id} 缺少展示字段`);
 }
-for (const k of ['lg', '2mrs', 'grb']) {
+for (const k of ['lg', '2mrs', 'grb', 'star']) {
   if (!memberKinds.has(k)) fail(`动态成员缺少 ${k} 类`);
+}
+
+// 星座锚点星深链：必须与页面可点星严格同源，且落点是真实星座节点。
+const constellationIds = new Set(CONSTELLATIONS.map((c) => c.id));
+const starMembers = MEMBERS.filter((m) => m.kind === 'star');
+const liveStarIds = new Set(
+  CONSTELLATIONS.flatMap((c) => anchorStarsOf(c).map((s) => `hip_${s.hip}`)),
+);
+if (starMembers.length !== liveStarIds.size) {
+  fail(`星座锚点星深链数 ${starMembers.length} 与页面可点星 ${liveStarIds.size} 不符（跑 npm run gen:links）`);
+}
+for (const m of starMembers) {
+  if (!/^hip_\d+$/.test(m.id)) fail(`星座星成员 id 格式错误: ${m.id}`);
+  if (!liveStarIds.has(m.id)) fail(`星座星成员在页面里不可点: ${m.id}`);
+  if (!constellationIds.has(m.node)) fail(`星座星 ${m.id} 的落地节点 ${m.node} 不是星座`);
+  if (!m.name || !m.en) fail(`星座星 ${m.id} 缺少中英星名`);
 }
 
 const goSrc = readFileSync(resolve(SRC, 'entries/go.js'), 'utf8');

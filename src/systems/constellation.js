@@ -133,7 +133,7 @@ function bayerZh(bayer, zhConstellation) {
  *    （半人马座 α）——中国古星官只覆盖北天与部分南天，南天新星座无传统名，
  *    不编造也不用拼音，回退到规范的中文拜耳写法。
  */
-function starLabel(star, c, en) {
+export function starLabel(star, c, en) {
   if (en) {
     if (star.name) return star.name;
     if (star.bayer) return `${star.bayer} ${c.abbr}`;
@@ -145,6 +145,40 @@ function starLabel(star, c, en) {
   return `HIP ${star.hip}`;
 }
 
+/**
+ * 本星座在视角页里做成「可点击锚点」的星：连线端点 + 最亮的几颗。
+ * 其余 mag<=6.5 的暗星只进背景点云，不拾取、不标名——否则 168 颗星 +
+ * 168 个标签会把天蝎座糊成一团白光（实测）。
+ * 导出给 scripts/gen-deeplinks.mjs 复用：单星深链只能指向真正可点的星，
+ * 生成器与页面共用同一判定，不会随数据版本漂移。
+ */
+export function anchorStarsOf(c) {
+  const edgeHips = new Set(c.edges.flat());
+  return c.stars.filter((s) => edgeHips.has(s.hip) || s.mag <= 2.2);
+}
+
+/**
+ * 天球经纬网：赤纬圈（0/±30/±60°）+ 赤经圈（每 30°）。
+ * 纯视觉参照——从球心看星座本来就没有视差，没有网格时转头像在拖一张贴纸。
+ * 半径比星点球面略远，且不写深度，不会盖住星点或连线。
+ */
+function celestialGrid(R) {
+  const segs = [];
+  const r = R * 1.004;
+  const arc = (pointAt, steps) => {
+    for (let i = 0; i < steps; i++) {
+      segs.push([pointAt(i / steps), pointAt((i + 1) / steps)]);
+    }
+  };
+  for (const dec of [-60, -30, 0, 30, 60]) {
+    arc((t) => celestialDirection(t * 360, dec).map((v) => v * r), 72);
+  }
+  for (let ra = 0; ra < 360; ra += 30) {
+    arc((t) => celestialDirection(ra, -80 + t * 160).map((v) => v * r), 32);
+  }
+  return segs;
+}
+
 export function makeConstellationView(nodeId) {
   const c = BY_ID.get(nodeId);
   if (!c) throw new Error(`未知星座: ${nodeId}`);
@@ -154,11 +188,8 @@ export function makeConstellationView(nodeId) {
   const byHip = new Map(c.stars.map((s) => [s.hip, s]));
 
   // 恒星锚点：天球是"背景"，不做真实物理球。size 只控制可见性。
-  // 只把「连线端点 + 最亮的几颗」做成可点锚点：肉眼星座图就是这些星。
-  // 其余 mag<=6.5 的暗星降到背景点云，不参与拾取也不标名字——
-  // 否则 168 颗星 + 168 个标签会把天蝎座糊成一团白光（实测）。
   const edgeHips = new Set(c.edges.flat());
-  const highlighted = c.stars.filter((s) => edgeHips.has(s.hip) || s.mag <= 2.2);
+  const highlighted = anchorStarsOf(c);
 
   const bodies = highlighted.map((s) => {
     const dir = celestialDirection(s.ra, s.dec);
@@ -263,6 +294,7 @@ export function makeConstellationView(nodeId) {
     lockCamera: true,
     scale: { distanceMode: 'linear' },
     lineSegments,
+    celestialGrid: celestialGrid(R),
     faintStars: { positions: faintPoints, colors: faintColors, count: faint.length },
     bodies,
     intro: en

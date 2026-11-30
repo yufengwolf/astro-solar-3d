@@ -160,6 +160,7 @@ const MEMBER_GROUPS = [
   ['lg', '本星系群矮星系（galaxies.js 实测坐标）'],
   ['2mrs', '2MRS 星系群 / 星系团（Lambert et al. 2020）'],
   ['grb', 'HCBG 高红移伽马射线暴（Horváth et al. 2015）'],
+  ['star', '星座锚点星（HYG v3.7 · 天球视角可点星）'],
 ];
 for (const [kind, title] of MEMBER_GROUPS) {
   const items = (DATA.members || []).filter((m) => m.kind === kind);
