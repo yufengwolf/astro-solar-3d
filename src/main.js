@@ -32,6 +32,7 @@ import { periodText as periodTextOf } from './orbit-tree.js';
 import { mountUniverseNav } from './nav.js';
 import { resolveBody, bodyHref, carryParams, currentPageFile } from './deeplinks.js';
 import { orbitAngle, coRotate } from './follow.js';
+import { createWarp, navigateWithWarp, playWarpIn } from './warp.js';
 import {
   t, distText, tierLabel, tierShort, spanText, systemName, groupName,
   viewName, infoKey, infoValue, bodyName, shortName,
@@ -672,6 +673,13 @@ export function start(system) {
   bloomPass.threshold = 1;
   bloomPass.radius = 0.9;
   composer.addPass(bloomPass);
+
+  // 星际跃迁：页内径向光条 pass（懒激活，非跃迁时零开销）。
+  // 必须是 composer 最后一个 pass，把前面所有层一起做径向拖尾。
+  const warp = createWarp(composer);
+
+  // 从上一级跃迁过来时播入场遮罩（跨页 WebGL 无法延续，用 DOM 光条衔接）
+  playWarpIn();
 
   // ---------- 光照 ----------
   scene.add(new THREE.AmbientLight(0x222222, 6));
@@ -1513,6 +1521,20 @@ export function start(system) {
     for (const dg of distantGalaxyObjs) dg.visible = i === 0;
   }
 
+  // 一键跃迁到目标档位：播放径向光条，在强度峰值（画面最模糊）那一帧
+  // 执行真实的切档。用户看到的是「穿越 → 清晰落定」，而非瞬间跳变或
+  // 对着一个不动的小点慢慢放大。跃迁进行中忽略新的切档请求，避免叠加。
+  function warpToTier(next, extraOpts = {}) {
+    next = Math.max(0, Math.min(TIERS ? TIERS.length - 1 : 0, next));
+    if (warp.active || next === currentTier) return false;
+    warp.start({
+      duration: 1.15,
+      peakAt: 0.52,
+      onPeak: () => applyTier(next, { instant: true, ...extraOpts }),
+    });
+    return true;
+  }
+
   // 深空天体的放大展示物：同一时刻只显示一个。背景与周围天体一概不隐藏，
   // 靠上面的屏幕空间尺寸钳制解决「近距离变成大白球」的问题。
   function setActiveShowcase(id) {
@@ -1795,19 +1817,27 @@ export function start(system) {
     const obj = focusObjectOf(id);
     if (!def || !obj) return;
     selected = def;
-    if (TIERS) {
-      closeup = null;   // 换天体时清掉上一颗的特写态；点击统一只做定位，不自动进近照
-      const wp = new THREE.Vector3();
-      obj.getWorldPosition(wp);
-      // 定位：保持当前档位（尺度不变），仅把焦点移到该天体 —— 仍身处银河系，只是看清楚它在哪
-      beginFollow(def, obj, null, 'keep');
-      applyTier(currentTier, { instant: true, focus: wp });
-    } else {
-      focusOn(def, obj);
-    }
+    if (TIERS) closeup = null;   // 换天体时清掉上一颗的特写态；点击只做定位，不自动进近照
     setActiveShowcase(id);
     highlightNav(id);
     if (TIERS) showInfo(def);
+
+    // 真正的相机定位放到跃迁峰值帧执行：光条拉到最亮、画面最模糊时切过去，
+    // 用户看到「跃迁 → 清晰落定在该天体」，而不是镜头平移或瞬间跳变。
+    const land = () => {
+      if (TIERS) {
+        const wp = new THREE.Vector3();
+        obj.getWorldPosition(wp);
+        // 定位：保持当前档位（尺度不变），仅把焦点移到该天体 —— 仍身处银河系，只是看清楚它在哪
+        beginFollow(def, obj, null, 'keep');
+        applyTier(currentTier, { instant: true, focus: wp });
+      } else {
+        focusOn(def, obj);
+      }
+    };
+    // 深链即时到位（opts.warp=false）或已在跃迁中：直接定位，不叠加动画。
+    if (opts.warp === false || warp.active) { land(); return; }
+    warp.start({ duration: 0.95, peakAt: 0.5, onPeak: land });
   }
 
   // 构建左侧天体快捷菜单：列出当前系统所有天体，点击即切到对应视角
@@ -1894,7 +1924,7 @@ export function start(system) {
         go.title = t('childTitle', goLabel);
         go.onclick = (ev) => {
           ev.stopPropagation();
-          window.location.href = universeHref(e.def.stellarSystem ?? e.def.id) ?? e.def.childSystem;
+          navigateWithWarp(universeHref(e.def.stellarSystem ?? e.def.id) ?? e.def.childSystem);
         };
         row.appendChild(go);
       }
@@ -2267,7 +2297,7 @@ export function start(system) {
       btn.className = 'child-btn';
       const goLabel = t('childBtn', systemName(def.childSystemLabel ?? bodyName(def)));
       btn.textContent = goLabel;
-      btn.onclick = () => { window.location.href = universeHref(def.stellarSystem ?? def.id) ?? def.childSystem; };
+      btn.onclick = () => { navigateWithWarp(universeHref(def.stellarSystem ?? def.id) ?? def.childSystem); };
       box.querySelector('.planet-info-content').appendChild(btn);
     }
     // 星座天球视角：能在 HYG 权威星表里按 HIP / 星名找到归属的恒星，
@@ -2279,7 +2309,7 @@ export function start(system) {
       const cBtn = document.createElement('button');
       cBtn.className = 'child-btn';
       cBtn.textContent = t('constellationBtn', label ?? constelId);
-      cBtn.onclick = () => { window.location.href = `cosmos.html?node=${constelId}${isEnglishLang() ? '&lang=en' : ''}`; };
+      cBtn.onclick = () => { navigateWithWarp(`cosmos.html?node=${constelId}${isEnglishLang() ? '&lang=en' : ''}`); };
       box.querySelector('.planet-info-content').appendChild(cBtn);
     }
     // 有真实球面特写的恒星：信息卡给「查看近照」按钮，点在原位放大看球（背景仍在），
@@ -2516,6 +2546,10 @@ export function start(system) {
       a.position.z = z * c - x * s;
     }
 
+    // 星际跃迁包络：峰值帧的 onPeak 会做真实档位/相机切换，必须排在
+    // updateFollow / controls.update 之前，让本帧其余逻辑看到切换后的位姿。
+    warp.update(dtSec);
+
     // 跟随镜头：天体位置已按本帧时间更新，先把相机与 controls.target 同步过去，
     // 再做拾取 / 标签投影，避免慢一帧。飞行中的收敛也在 updateFollow 内完成。
     if (follow) updateFollow(dtSec);
@@ -2750,7 +2784,9 @@ export function start(system) {
       // 点加减时若正跟随某天体，先退出聚焦再切宏观档位。
       if (follow) stopFollow();
       const next = Math.max(0, Math.min(TIERS.length - 1, currentTier + dir));
-      if (next !== currentTier) applyTier(next, { instant: true });
+      if (next === currentTier) return;
+      // 一键跃迁：光条穿越到目标档位；跃迁进行中不重复触发。
+      if (!warpToTier(next)) applyTier(next, { instant: true });
     };
     sbMinus.onclick = (e) => { e.stopPropagation(); stepTier(-1); };
     sbPlus.onclick = (e) => { e.stopPropagation(); stepTier(1); };
@@ -2897,7 +2933,8 @@ export function start(system) {
       showInfo(def);
       return;
     }
-    if (TIERS) selectBody(id, { close: true });
+    // hash 变化 / 深链即时到位：不播跃迁，避免分享链接打开时先模糊一秒。
+    if (TIERS) selectBody(id, { close: true, warp: false });
     else focusInstant(id);
   });
   });
@@ -2917,6 +2954,9 @@ export function start(system) {
     // （冒泡阶段），执行到这里时 dolly 已完成，读到的相机距离就是本帧真实值。
     // 判定必须在事件里同步做且瞬间切档：若交给动画帧 + 飞行动画，飞行 lerp 会把
     // dolly 抵消，相机距离永远到不了边界（实测缩小到顶 60 次都没切回上一档）。
+    // 跃迁进行中吞掉滚轮：OrbitControls 仍会 dolly，但不再重复触发切档/跳页，
+    // 否则一次穿越会被连续滚轮打断、叠加成多次跳变。
+    if (warp.active) return;
     const d = camera.position.distanceTo(controls.target);
     if (TIERS) {
       // 跟随态：固定倍率的连续对数缩放。缩放跟「周围有没有邻居」完全无关 ——
@@ -2939,21 +2979,21 @@ export function start(system) {
       }
       const base = tierCamDist(currentTier);
       if (e.deltaY < 0 && d <= base / 10) {
-        if (currentTier < TIERS.length - 1) applyTier(currentTier + 1, { instant: true });
+        if (currentTier < TIERS.length - 1) warpToTier(currentTier + 1);
         else {
           // 最内档继续放大 → 下钻到下一级（银河系→太阳系、本星系群→银河系…）
           const sunChild = zoomInUrl ?? infoById.get('sun')?.childSystem;
-          if (sunChild) window.location.href = sunChild;
+          if (sunChild) navigateWithWarp(sunChild);
         }
       } else if (e.deltaY > 0 && d >= controls.maxDistance * 0.985) {
         // 往外滚到本档最外边界才切回上一档，沿用既有 zoomOutTo「到顶即退出」约定。
-        if (currentTier > 0) applyTier(currentTier - 1, { instant: true });
-        else if (zoomOutUrl) window.location.href = zoomOutUrl;
+        if (currentTier > 0) warpToTier(currentTier - 1);
+        else if (zoomOutUrl) navigateWithWarp(zoomOutUrl);
       }
       return;
     }
     if (zoomOutUrl && d >= controls.maxDistance * 0.985 && e.deltaY > 0) {
-      window.location.href = zoomOutUrl;
+      navigateWithWarp(zoomOutUrl);
     }
   }, { passive: true });
 
@@ -2991,6 +3031,8 @@ export function start(system) {
           selected: selected?.id ?? null,
           following: follow?.id ?? null,
           followMotion: settings.followMotion,
+          // 星际跃迁：CDP 用 active/strength/t 验证峰值切档与光条强度包络
+          warp: warp.state,
           camera: camera.position.toArray(),
           target: controls.target.toArray(),
           // 恒星近景 LOD：真实浏览器 / CDP 用来验证「大档零球、特写唯一球」
@@ -3057,6 +3099,8 @@ export function start(system) {
             })),
         };
       },
+      // 跃迁测试钩子（仅调试）：主动触发到目标档位的跃迁，供 CDP 验证峰值切档
+      warpTo: (i) => warpToTier(i),
       // OpenNGC 深空点云（仅调试）：暴露 pick(i) 让 CDP 直接验证「点中深空点 → 信息卡」链路
       openngc: {
         count: OPENNGC_META.ids.length,

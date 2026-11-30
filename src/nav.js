@@ -10,6 +10,16 @@
  * 首页与所有 3D 页面都挂载同一个组件，因此不存在「某页能上去、某页上不去」。
  */
 import { t, isEn } from './i18n.js';
+import { navigateWithWarp } from './warp.js';
+
+// 层级跳转统一走跃迁：拦截「宇宙层级」的 <a> 点击，播放放射光条出场后再导航。
+// 只作用于带 data-warp 的链接，避免误伤 lang 切换等普通链接。
+document.addEventListener('click', (e) => {
+  const a = e.target?.closest?.('a[data-warp]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  navigateWithWarp(a.href);
+});
 import {
   ROOT_ID, byId, label, href, levelName, detailName, resolveCurrentId,
   chainOf, childrenOf, parentOf, focusChildOf, tree, isEnglish,
@@ -93,6 +103,7 @@ function buildMap(currentId) {
     const n = entry.node;
     const row = el('a', 'um-row' + (n.id === currentId ? ' here' : ''));
     row.href = href(n) ?? '#';
+    row.dataset.warp = '1';
     row.style.setProperty('--depth', String(depth));
     row.style.setProperty('--accent', n.accent);
     const dot = el('span', 'um-dot');
@@ -139,6 +150,7 @@ export function mountUniverseNav(opts = {}) {
   crumbs.setAttribute('aria-label', t('navCurrent'));
   const home = el('a', 'un-crumb un-home', t('navHome'));
   home.href = homeHref();
+  home.dataset.warp = '1';
   crumbs.appendChild(home);
 
   const chain = currentId ? chainOf(currentId) : [];
@@ -146,7 +158,7 @@ export function mountUniverseNav(opts = {}) {
     crumbs.appendChild(el('span', 'un-sep', '›'));
     const last = i === chain.length - 1;
     const c = el(last ? 'span' : 'a', 'un-crumb' + (last ? ' current' : ''), label(n));
-    if (!last) c.href = href(n);
+    if (!last) { c.href = href(n); c.dataset.warp = '1'; }
     if (last) c.title = t('navCurrent');
     crumbs.appendChild(c);
   });
@@ -155,6 +167,7 @@ export function mountUniverseNav(opts = {}) {
     crumbs.appendChild(el('span', 'un-sep', '›'));
     const rootLink = el('a', 'un-crumb', label(byId(ROOT_ID)));
     rootLink.href = href(ROOT_ID);
+    rootLink.dataset.warp = '1';
     rootLink.title = t('navRoot');
     crumbs.appendChild(rootLink);
   }
@@ -166,19 +179,19 @@ export function mountUniverseNav(opts = {}) {
   const focusChild = currentId ? focusChildOf(currentId) : byId(ROOT_ID);
 
   const upBtn = iconButton('↑', t('navUp'), up ? label(up) : t('navAtRoot'));
-  if (up) upBtn.onclick = () => { location.href = href(up); };
+  if (up) upBtn.onclick = () => { navigateWithWarp(href(up)); };
   else { upBtn.disabled = true; upBtn.classList.add('disabled'); }
   actions.appendChild(upBtn);
 
   const downBtn = iconButton('↓', t('navDown'), focusChild ? label(focusChild) : t('navNoChild'));
   let dd = null;
   if (kids.length > 1) {
-    dd = childDropdown(kids, downBtn, (c) => { location.href = href(c); });
+    dd = childDropdown(kids, downBtn, (c) => { navigateWithWarp(href(c)); });
     downBtn.onclick = dd.toggle;
     actions.appendChild(downBtn);
     actions.appendChild(dd.box);
   } else if (kids.length === 1) {
-    downBtn.onclick = () => { location.href = href(kids[0]); };
+    downBtn.onclick = () => { navigateWithWarp(href(kids[0])); };
     actions.appendChild(downBtn);
   } else {
     downBtn.disabled = true;
@@ -223,6 +236,7 @@ export function mountLadder() {
     if (i) rail.appendChild(el('span', 'hl-arrow', '›'));
     const card = el('a', 'hl-step');
     card.href = href(n);
+    card.dataset.warp = '1';
     card.style.setProperty('--accent', n.accent);
     card.append(
       el('span', 'hl-step-level', levelName(n.kind)),

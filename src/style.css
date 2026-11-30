@@ -865,3 +865,67 @@ body.embed #bodyLabels { z-index: 9; }
   .scale-bar { bottom: 5px; right: 6px; }
   #followBadge { bottom: 6px; }
 }
+
+/* ============================================================
+   星际跃迁：跨页层级跳转时的放射光条遮罩
+   出场 warp-out（拉长冲出）→ 导航 → 入场 warp-in（收回淡出）。
+   纯 CSS conic-gradient 放射线 + 中心辉光，零图片依赖。
+   ============================================================ */
+#astroWarpVeil {
+  position: fixed; inset: 0; z-index: 100000;
+  pointer-events: none; opacity: 0; visibility: hidden;
+  display: grid; place-items: center;
+  background: radial-gradient(circle at center, rgba(10,16,40,0.55) 0%, rgba(6,9,24,0.9) 70%);
+}
+#astroWarpVeil::before {
+  content: ''; position: absolute; inset: -60%;
+  /* 放射状明暗条：从中心向外，转动时像穿过星光的隧道 */
+  background: repeating-conic-gradient(from 0deg at 50% 50%,
+    rgba(150,190,255,0) 0deg 1.1deg,
+    rgba(180,210,255,0.55) 1.1deg 1.5deg,
+    rgba(150,190,255,0) 1.5deg 3.4deg);
+  transform: scale(0.15); opacity: 0;
+  -webkit-mask-image: radial-gradient(circle at center, transparent 6%, #000 26%, #000 70%, transparent 92%);
+  mask-image: radial-gradient(circle at center, transparent 6%, #000 26%, #000 70%, transparent 92%);
+}
+#astroWarpVeil::after {
+  content: ''; position: absolute;
+  width: 26vmin; height: 26vmin; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, rgba(190,220,255,0.85) 18%, rgba(120,170,255,0) 70%);
+  transform: scale(0.2); opacity: 0;
+}
+#astroWarpVeil.warp-out { visibility: visible; }
+#astroWarpVeil.warp-out::before {
+  animation: warpRaysOut 560ms cubic-bezier(.5,0,.9,.4) forwards;
+}
+#astroWarpVeil.warp-out::after {
+  animation: warpCoreOut 560ms cubic-bezier(.5,0,.9,.4) forwards;
+}
+#astroWarpVeil.warp-in { visibility: visible; }
+#astroWarpVeil.warp-in::before {
+  animation: warpRaysIn 720ms cubic-bezier(.1,.6,.3,1) forwards;
+}
+#astroWarpVeil.warp-in::after {
+  animation: warpCoreIn 720ms cubic-bezier(.1,.6,.3,1) forwards;
+}
+@keyframes warpRaysOut {
+  0%   { transform: scale(0.15) rotate(0deg);   opacity: 0; }
+  18%  { opacity: 0.9; }
+  100% { transform: scale(3.2) rotate(48deg);   opacity: 1; }
+}
+@keyframes warpCoreOut {
+  0%   { transform: scale(0.2);  opacity: 0; }
+  22%  { opacity: 1; }
+  100% { transform: scale(6);    opacity: 0.15; }
+}
+@keyframes warpRaysIn {
+  0%   { transform: scale(2.6) rotate(0deg);    opacity: 1; }
+  100% { transform: scale(0.12) rotate(-40deg); opacity: 0; }
+}
+@keyframes warpCoreIn {
+  0%   { transform: scale(5);    opacity: 0.7; }
+  100% { transform: scale(0.15); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #astroWarpVeil { display: none !important; }
+}

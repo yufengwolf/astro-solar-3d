@@ -119,6 +119,15 @@
 - **星名分语言、不混用**：英文模式用英文正式名（Antares / Rigel）；中文模式用中国传统星官名（心宿二 / 尾宿八 / 井宿三 / 北斗五），取自 Stellarium `chinese/star_names.zh_CN.fab`（2,838 颗有传统名）。中国古星官只覆盖北天与部分南天，南天新星座（如唧筒座）没有传统名时回退到规范中文拜耳写法（半人马座 α），**不用拼音、不编造**。
 - 数据由 `npm run gen:constellations` 从 `astro-catalog-db` 的 SQLite 生成；连线与中国星名缓存于 `scripts/cache/`，可用 `--offline` 离线重建。自检 `npm run check:constellations`，浏览器实测 `node scripts/check-constellations-browser.mjs` 与 `npm run check:constel-names`（后者需先跑 `node scripts/_serve.mjs` 与 CDP Chrome）。
 
+### 星际跃迁：跨尺度跳转不再是对着小点干等
+
+从可观测宇宙到太阳系跨十几个数量级，过去切档是瞬间跳变、滚轮跨档要对着几乎不动的小点放大很多格。现在所有尺度变化都走**跃迁动画**，观感像科幻飞船穿越星空：
+
+- **页内跃迁**：径向 zoom-blur shader（`src/warp.js` 的 `WarpShader`），把画面里的星光拉成从中心向外飞驰的光条。强度包络 0→1→0，**在峰值那一帧（画面最模糊时）执行真实的档位/相机切换**——用户只看到穿越后清晰落定，看不到跳变。约 1.15 秒；跃迁中吞掉重复滚轮，不叠加。触发点：滚轮跨 10× 档、比例尺 ±、选中天体（菜单 / 3D 拾取）、天体下钻。深链与 hash 变化仍即时到位，不播动画（分享链接打开不先模糊一秒）。
+- **跨页跃迁**：层级跳转走 `location.href` 整页刷新，WebGL 动画无法跨页延续，改用纯 CSS 放射光条遮罩——出场拉长冲出屏幕 → 导航 → 入场从中心收回，`sessionStorage` 传标记衔接。覆盖面包屑、上下级按钮、宇宙地图、首页路线图与所有层级下钻；语言切换即时、不播。
+- **零开销与无障碍**：`WarpShader` 是 composer 最后一个 pass，非跃迁时 `enabled=false` 不参与渲染；`prefers-reduced-motion: reduce` 下所有跃迁跳过动画但仍执行切换动作。
+- 自检 `npm run check:warp`（接线静态检查），浏览器实测 `npm run check:warp:browser`（需先起 `node scripts/_serve.mjs` 与 CDP Chrome；验证包络、峰值切档、光条截图与跨页遮罩）。
+
 ### 视觉尺度原则：分尺度画，不夸大也不省事
 
 关键是「在哪个尺度看」——`远景是点`和`特写有形态`并不矛盾，必须同时成立：
