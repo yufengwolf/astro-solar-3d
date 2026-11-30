@@ -20,7 +20,7 @@ console.log('=== warp.js 模块契约 ===');
 const warp = read('src/warp.js');
 has(warp, /export function createWarp/, '导出 createWarp 页内跃迁控制器');
 has(warp, /export function navigateWithWarp/, '导出 navigateWithWarp 跨页出场');
-has(warp, /export function playWarpIn/, '导出 playWarpIn 跨页入场');
+has(warp, /export function warpArrive/, '导出 warpArrive 首帧收尾');
 has(warp, /uStrength/, '径向光条 shader 有强度 uniform');
 has(warp, /onPeak/, '峰值回调机制（真实切换发生在画面最模糊帧）');
 has(warp, /pass\.enabled = false/, '非激活时 pass 关闭（零开销）');
@@ -29,10 +29,10 @@ has(warp, /sessionStorage/, '跨页用 sessionStorage 传递入场标记');
 
 console.log('=== main.js 接线 ===');
 const main = read('src/main.js');
-has(main, /import \{ createWarp, navigateWithWarp, playWarpIn \} from '\.\/warp\.js'/, '导入 warp 模块');
+has(main, /import \{ createWarp, navigateWithWarp, warpArrive \} from '\.\/warp\.js'/, '导入 warp 模块');
 has(main, /const warp = createWarp\(composer\)/, 'composer 末尾挂接 warp pass');
 has(main, /warp\.update\(dtSec\)/, '动画循环驱动跃迁包络');
-has(main, /playWarpIn\(\)/, '页面启动播放入场遮罩');
+has(main, /warpArrive\(\)/, '首帧渲染后收尾跨页隧道');
 has(main, /function warpToTier/, '一键跃迁到目标档位');
 has(main, /warp\.start\(\{[^}]*onPeak: land/, 'selectBody 定位在峰值帧执行');
 has(main, /warp\.active\) return/, '跃迁中吞掉重复滚轮');
@@ -50,11 +50,31 @@ const dataWarp = (nav.match(/dataset\.warp = '1'/g) || []).length;
 ok(dataWarp >= 4, `${dataWarp} 类层级链接标记 data-warp`);
 ok(!/location\.href = href\(/.test(nav), '层级按钮不再直接 location.href');
 
+console.log('=== 跨页持续隧道（硬刷新替代）===');
+const boot = read('static/warp-boot.js');
+has(boot, /window\.warpArrive = function/, 'boot 定义首帧收尾函数 warpArrive');
+has(boot, /document\.getElementById\('astroWarpTunnel'\)/, 'boot 同步插入持续隧道');
+has(boot, /MIN_MS/, '隧道有最短展示时长（观感固定）');
+has(boot, /MAX_MS/, '兜底超时，绝不永久遮挡');
+has(boot, /sessionStorage\.removeItem\(FLAG\)/, '标记即时消费，刷新不重播');
+// 所有 HTML 都要同步加载引导脚本，才能在 JS bundle 前铺隧道
+import { readdirSync } from 'node:fs';
+const htmls = readdirSync(join(root, 'src')).filter((f) => f.endsWith('.html'));
+let htmlWithBoot = 0;
+for (const h of htmls) if (/warp-boot\.js/.test(read(join('src', h)))) htmlWithBoot++;
+ok(htmlWithBoot === htmls.length, `${htmlWithBoot}/${htmls.length} 个页面同步加载 warp-boot.js`);
+const indexHtml = read('src/index.html');
+const homeCards = (indexHtml.match(/class="home-card"/g) || []).length;
+const homeWarp = (indexHtml.match(/class="home-card" data-warp/g) || []).length;
+ok(homeWarp === homeCards && homeCards >= 9, `首页 ${homeWarp}/${homeCards} 个卡片都走跃迁`);
+
 console.log('=== style.css 遮罩 ===');
 const css = read('src/style.css');
-has(css, /#astroWarpVeil/, '跃迁遮罩样式存在');
+has(css, /#astroWarpVeil/, '出场遮罩样式存在');
 has(css, /@keyframes warpRaysOut/, '出场放射光条关键帧');
-has(css, /@keyframes warpRaysIn/, '入场放射光条关键帧');
+has(css, /#astroWarpTunnel/, '持续隧道样式存在');
+has(css, /@keyframes tunnelFly/, '隧道持续飞驰动画');
+has(css, /#astroWarpTunnel\.warp-leave/, '隧道收尾淡出动画');
 has(css, /repeating-conic-gradient/, '放射线用 conic-gradient 实现（零图片依赖）');
 has(css, /prefers-reduced-motion: reduce/, '无障碍关闭遮罩动画');
 

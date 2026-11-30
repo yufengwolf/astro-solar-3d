@@ -168,12 +168,18 @@ export function createWarp(composer) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. 跨页跃迁：DOM 放射光条遮罩
+// 3. 跨页跃迁：出场遮罩 + 随 HTML 同步加载的持续隧道（见 warp-boot.js）
 // ---------------------------------------------------------------------------
+//
+// 时序（关键：入场不能等几 MB 的 JS bundle，否则加载期是几秒白屏）：
+//   旧页 navigateWithWarp → 出场光条拉长(560ms) → 导航
+//   → 新页 HTML 一到，warp-boot.js 同步插入「持续飞驰」隧道（掩盖整个加载期）
+//   → main.js 首帧渲染完调用 window.warpArrive() → 隧道淡出收回(560ms)
+//
+// 用户观感固定：出场 + 持续飞驰 + 落定，中间加载多久都被隧道盖住。
 const VEIL_ID = 'astroWarpVeil';
 const FLAG = 'astroWarpIn';
 const OUT_MS = 560;   // 出场：光条拉长冲出屏幕
-const IN_MS = 720;    // 入场：光条从中心收回
 
 function veil() {
   let v = document.getElementById(VEIL_ID);
@@ -186,7 +192,7 @@ function veil() {
   return v;
 }
 
-/** 出场动画完成后导航到 url。与 prefers-reduced-motion 兼容。 */
+/** 出场动画完成后导航到 url，并留下标记让新页的 warp-boot.js 铺持续隧道。 */
 export function navigateWithWarp(url) {
   if (!url) return;
   if (REDUCED()) { location.href = url; return; }
@@ -203,22 +209,9 @@ export function navigateWithWarp(url) {
 }
 
 /**
- * 入场动画：若检测到是跃迁过来的（sessionStorage 标记），播放遮罩收回。
- * 应在 start() 里、DOM 就绪后调用。返回是否播放。
+ * 首帧渲染完成后收尾隧道。main.js 在 animate() 跑过第一帧后调用。
+ * 真正实现在 warp-boot.js 定义的 window.warpArrive（用了 MIN 时长与兜底）。
  */
-export function playWarpIn() {
-  let flagged = false;
-  try { flagged = sessionStorage.getItem(FLAG) === '1'; } catch { /* ignore */ }
-  if (!flagged) return false;
-  try { sessionStorage.removeItem(FLAG); } catch { /* ignore */ }
-  if (REDUCED()) return false;
-
-  const v = veil();
-  v.classList.remove('warp-out');
-  void v.offsetWidth;
-  v.classList.add('warp-in');
-  const clear = () => v.classList.remove('warp-in');
-  v.addEventListener('animationend', clear, { once: true });
-  setTimeout(clear, IN_MS + 160);
-  return true;
+export function warpArrive() {
+  try { window.warpArrive?.(); } catch { /* ignore */ }
 }

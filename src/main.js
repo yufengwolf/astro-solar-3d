@@ -32,7 +32,7 @@ import { periodText as periodTextOf } from './orbit-tree.js';
 import { mountUniverseNav } from './nav.js';
 import { resolveBody, bodyHref, carryParams, currentPageFile } from './deeplinks.js';
 import { orbitAngle, coRotate } from './follow.js';
-import { createWarp, navigateWithWarp, playWarpIn } from './warp.js';
+import { createWarp, navigateWithWarp, warpArrive } from './warp.js';
 import {
   t, distText, tierLabel, tierShort, spanText, systemName, groupName,
   viewName, infoKey, infoValue, bodyName, shortName,
@@ -678,8 +678,8 @@ export function start(system) {
   // 必须是 composer 最后一个 pass，把前面所有层一起做径向拖尾。
   const warp = createWarp(composer);
 
-  // 从上一级跃迁过来时播入场遮罩（跨页 WebGL 无法延续，用 DOM 光条衔接）
-  playWarpIn();
+  // 跨页入场隧道由 warp-boot.js 随 HTML 同步铺好（掩盖 JS 加载期）；
+  // 这里在首帧渲染完成后调用 warpArrive() 收尾，见 animate() 的 _warpFirstFrame。
 
   // ---------- 光照 ----------
   scene.add(new THREE.AmbientLight(0x222222, 6));
@@ -2465,6 +2465,7 @@ export function start(system) {
   let elapsedDays = 0;
   let last = performance.now();
 
+  let _warpFrame = 0;
   function animate() {
     const now = performance.now();
     const dtSec = Math.min((now - last) / 1000, 0.1);
@@ -2590,6 +2591,8 @@ export function start(system) {
 
     requestAnimationFrame(animate);
     composer.render();
+    // 首帧真正画完后收尾跨页隧道：此时画面已就位，收回遮罩不会露出空白。
+    if (++_warpFrame === 2) warpArrive();
   }
   // ---------- 天体名字标签（世界坐标投影到屏幕，跟着天体走）----------
   // 全站启用：银河系是一堆无名彩点，太阳系/卫星系统是一串行星与卫星，
