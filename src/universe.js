@@ -27,6 +27,7 @@
 import { STELLAR_SYSTEMS, systemSpanLy, systemColor } from './data/stellar-orbits.js';
 import { lgById } from './data/galaxies.js';
 import { cosmicVec, COSMIC_LY_PER_KPC } from './data/cosmic-structures.js';
+import { CONSTELLATIONS } from './data/constellations.js';
 
 // 本星系群成员的 pos = 它们在「本星系群页」里的场景坐标，直接取自真实星表
 // （lgById(id).pos 由赤经赤纬+真实距离算出），不再手写定性数值。
@@ -42,6 +43,7 @@ export const LEVELS = {
   group: ['星系群', 'Galaxy group'],
   galaxy: ['星系', 'Galaxy'],
   system: ['恒星 / 行星系统', 'Star / planetary system'],
+  constellation: ['星座天球视角', 'Constellation sky view'],
 };
 
 /** 页面细化程度 */
@@ -470,6 +472,37 @@ export const NODES = [
       briefEn: s.briefEn,
     });
   }),
+
+  // ---- 星空视角层：88 星座天球视角 ----
+  // 这不是物理层级而是「观察视角」：星点按真实 J2000 方向投影到天球，
+  // 连线取 Stellarium 的传统星图约定（非观测事实，详见数据文件头）。
+  // 挂在 milkyway 下的 sky 分组节点：保持注册表单根（自检硬约束），
+  // 但 cosmos.js 在画银河系页锚点时会跳过 kind='constellation' 的子节点，
+  // 不会把 88 个视角塞进银河系全景。
+  // 每个星座都能从信息卡的「查看星座」按钮或 cosmos.html?node=sco 直达。
+  N({
+    id: 'sky', parent: 'milkyway', kind: 'constellation', detail: 'generic',
+    zh: '星空视角', en: 'Sky views',
+    url: 'cosmos.html?node=sky', spanLy: 10000, dLy: 0, pos: [0, 0, 0],
+    focus: CONSTELLATIONS[0]?.id ?? null,
+    color: 0xbcd2ff, accent: '#9fc0ff', seed: 44000,
+    scaleZh: '88 个星座的肉眼视角', scaleEn: '88 constellations, naked-eye view',
+    briefZh: '从地球抬头看到的天空：星座是人为划分的区域，连线是传统星图约定。这里把 HYG 权威星表的亮星按真实方向投影到天球，可逐星座查看。',
+    briefEn: 'The sky as seen from Earth: constellations are human-defined regions and their lines are a charting convention. Bright stars from HYG are projected at true directions onto a celestial sphere.',
+  }),
+  ...CONSTELLATIONS.map((c, i) => N({
+    id: c.id, parent: 'sky', kind: 'constellation', detail: 'full',
+    zh: `${c.zh}（天球视角）`, en: `${c.en} (sky view)`,
+    url: `cosmos.html?node=${c.id}`,
+    // 星座视角没有单一物理跨度：按最亮星的典型距离量级给个示意值，
+    // 只为导航/排序用，不参与任何投影计算。
+    spanLy: 1000, dLy: 0, pos: [0, 0, 0],
+    color: 0xbcd2ff, accent: '#9fc0ff', seed: 44000 + i,
+    scaleZh: `${c.stars.length} 颗肉眼可见星 · ${c.edges.length} 段连线`,
+    scaleEn: `${c.stars.length} naked-eye stars · ${c.edges.length} line segments`,
+    briefZh: `抬头看${c.zh}：恒星按真实 J2000 方向投影到天球，连线是西方传统星图约定。星点远近不代表真实距离。`,
+    briefEn: `${c.en} as seen from Earth: stars at true J2000 directions on the celestial sphere; lines follow western star-chart tradition, not physical structure.`,
+  })),
 ];
 
 // ---------- 索引 ----------

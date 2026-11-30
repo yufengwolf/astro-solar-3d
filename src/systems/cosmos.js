@@ -27,6 +27,8 @@ import {
 import { hasPortrait, portraitOf } from '../portraits.js';
 import { isStellarSystemNode } from '../data/stellar-orbits.js';
 import { makeStellarSystem } from '../stellar-system.js';
+import { isConstellationNode } from './constellation.js';
+import { makeConstellationView } from './constellation.js';
 import { LG_GALAXIES } from '../data/galaxies.js';
 import { TWO_MRS_GROUPS } from '../data/2mrs.js';
 import { cosmicVec, cosmicSource, COSMIC_LY_PER_KPC } from '../data/cosmic-structures.js';
@@ -425,8 +427,14 @@ export function makeCosmosSystem(nodeId) {
   if (isStellarSystemNode(nodeId)) {
     return makeStellarSystem(nodeId, { background: starfield });
   }
+  // 星座天球视角：不是物理层级，而是「站在地球看天空」的投影页。
+  if (isConstellationNode(nodeId)) {
+    return makeConstellationView(nodeId);
+  }
   const node = byId(nodeId) ?? byId('universe');
-  const kids = childrenOf(node.id);
+  // 星空视角是"观赏模式"而非银河系成员：从银河系页的导航锚点里排除，
+  // 只在宇宙地图 / sky 分组页里出现。否则 88 个星座会把真实星系锚点淹没。
+  const kids = childrenOf(node.id).filter((k) => k.kind !== 'constellation');
   const parent = parentOf(node.id);
   const sibs = siblingsOf(node.id);
   const focus = focusChildOf(node.id);

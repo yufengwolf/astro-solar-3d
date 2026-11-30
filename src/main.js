@@ -8,6 +8,7 @@ import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createBody, solveKepler, orbitPoint, setCurrentExaggeration } from './bodies.js';
 import { applyScale, frameRadius, setBodyExaggeration } from './scale.js';
+import { CONSTEL_BY_ID, constellationOfDef } from './systems/constellation.js';
 import { createCometParts, updateComet, updateCometViewport, cometGlobals } from './comet.js';
 import { buildCosmosField } from './cosmos-field.js';
 import { buildGalaxyPortrait } from './galaxy-portrait.js';
@@ -434,6 +435,16 @@ function cameraPose(system, camera, frameTo) {
   const cam = system.camera ?? {};
   const radius = frameRadius(system, frameTo);
 
+  // 天球视角：相机就在球心（原点），朝星座中心方向看出去。
+  // 这是「站在地球抬头看天」的唯一正确摆位——不能从球外看进来。
+  if (cam.explicit) {
+    return {
+      pos: new THREE.Vector3(...cam.position),
+      target: new THREE.Vector3(...(cam.target ?? [0, 0, 0])),
+      maxDistance: cam.maxZoom ?? radius * 3,
+    };
+  }
+
   const dir = new THREE.Vector3(...(cam.position ?? [0, 0.45, 1]));
   if (dir.lengthSq() === 0) dir.set(0, 0.45, 1);
   dir.normalize();
@@ -571,6 +582,32 @@ export function start(system) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.75;
   controls.screenSpacePanning = false;
+  // 天球视角：相机固定在球心，只能「转头」看不同方向（OrbitControls 的
+  // rotate 是绕 target 转相机，会把相机移出球心，所以整个禁掉，用下面的
+  // 独立拖拽直接改视线方向 target）。
+  if (system.lockCamera) {
+    controls.enabled = false;
+    const R = system.celestial.radius;
+    let dragging = false, lastX = 0, lastY = 0;
+    const dom = renderer.domElement;
+    dom.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      const v = controls.target.clone().normalize();
+      const sph = new THREE.Spherical().setFromVector3(v);
+      sph.theta -= dx * 0.004;
+      sph.phi = Math.max(0.05, Math.min(Math.PI - 0.05, sph.phi - dy * 0.004));
+      controls.target.setFromSpherical(sph).multiplyScalar(R);
+    });
+    // 触控板双指缩放也禁掉：视角跨度固定，转动即可看完整幅图案。
+    dom.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  }
 
   // ---------- 取景范围（多视角）----------
   // 一颗行星的内层卫星与远距不规则卫星轨道可相差上百倍，同屏必然顾此失彼。
@@ -692,6 +729,10 @@ export function start(system) {
       const k = system.galaxy.scaleKpc ?? 1;
       node.group.position.set(def.galaxyPos[0] * k, def.galaxyPos[1] * k, def.galaxyPos[2] * k);
     }
+    // 星座天球视角：位置是真实 J2000 方向在天球上的投影，不是物理距离。
+    if (def.celestialPos && system.celestial) {
+      node.group.position.set(def.celestialPos[0], def.celestialPos[1], def.celestialPos[2]);
+    }
     // 恒星锚点：核自发光（提亮以触发 bloom）+ 加法混合光晕
     if (def.star && node.mesh) {
       if (def.noStarGlow) {
@@ -754,6 +795,38 @@ export function start(system) {
     }
     nodes.push(node);
     byId.set(def.id, node);
+  }
+
+  // 星座天球连线：Stellarium 传统星图的 HIP 边对，已由工厂转成天球上的
+  // 世界坐标点对。不做物理轨道线：这是星图约定，纯几何、不参与拾取/bloom。
+  let constellationLines = null;
+  if (system.lineSegments?.length) {
+    const pts = [];
+    for (const [a, b] of system.lineSegments) pts.push(...a, ...b);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0x8fa8d8, transparent: true, opacity: 0.55,
+      toneMapped: false, depthWrite: false,
+    });
+    constellationLines = new THREE.LineSegments(geo, mat);
+    constellationLines.frustumCulled = false;
+    constellationLines.name = 'constellation:lines';
+    scene.add(constellationLines);
+  }
+  // 同星座的暗星：只画点、不标名、不可拾取，避免几十个标签糊成一片。
+  if (system.faintStars?.count) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(system.faintStars.positions, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(system.faintStars.colors, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({
+      size: 1.5, sizeAttenuation: false, vertexColors: true,
+      transparent: true, opacity: 0.55, depthWrite: false,
+      toneMapped: false, fog: false,
+    }));
+    pts.frustumCulled = false;
+    pts.name = 'constellation:faint';
+    scene.add(pts);
   }
 
   // 背景点云：银河系用专用旋臂生成器；上级层级（星系群 / 超星系团 / 宇宙网）
@@ -2146,6 +2219,18 @@ export function start(system) {
       btn.onclick = () => { window.location.href = universeHref(def.stellarSystem ?? def.id) ?? def.childSystem; };
       box.querySelector('.planet-info-content').appendChild(btn);
     }
+    // 星座天球视角：能在 HYG 权威星表里按 HIP / 星名找到归属的恒星，
+    // 给一个「查看星座」入口。跳过去只改页面，不动当前 3D 状态。
+    const constelId = constellationOfDef(def);
+    if (constelId) {
+      const cn = (CONSTEL_BY_ID.get(constelId) ?? {});
+      const label = isEnglishLang() ? cn.en : cn.zh;
+      const cBtn = document.createElement('button');
+      cBtn.className = 'child-btn';
+      cBtn.textContent = t('constellationBtn', label ?? constelId);
+      cBtn.onclick = () => { window.location.href = `cosmos.html?node=${constelId}${isEnglishLang() ? '&lang=en' : ''}`; };
+      box.querySelector('.planet-info-content').appendChild(cBtn);
+    }
     // 有真实球面特写的恒星：信息卡给「查看近照」按钮，点在原位放大看球（背景仍在），
     // 不再像以前那样一点击就自动跳 9R 特写。与「点击只定位」统一：近照是用户主动选择。
     if (!def.childSystem && starPortraits.has(def.id)) {
@@ -2405,7 +2490,15 @@ export function start(system) {
     }
 
     if (skyPoints) skyPoints.position.copy(camera.position); // 天球以相机为中心 = 无限远
-    controls.update();
+    if (system.celestial) {
+      // 天球视角：相机固定在球心，OrbitControls 的 update() 会把它拉回
+      // target 周围（实测会漂到 target×0.98），所以整个跳过；
+      // 视线方向由上面的 pointermove 直接改 controls.target。
+      camera.position.set(0, 0, 0);
+      camera.lookAt(controls.target);
+    } else {
+      controls.update();
+    }
     updateStarPortraits(dtSec);  // 相机位姿定下来后再判恒星近景显隐与球径
     updateLabels();   // 相机/天体动完再投影，标签才不会慢一帧
 
@@ -2423,6 +2516,7 @@ export function start(system) {
     document.body.appendChild(labelLayer);
 
     const add = (id, node, def, typeOverride) => {
+      if (def.noLabel) return;   // 星座图里的暗星：不标名，靠左侧菜单查
       const short = shortName(bodyName(def));
       // 宇宙层级页：点小到几乎看不见，所以第二行用文字点出类型与真实直径
       const note = def.labelNote ?? null;
@@ -2737,6 +2831,7 @@ export function start(system) {
   const zoomOutUrl = parentHref(currentNodeId)
     ?? system.parentSystem?.url ?? system.zoomOutTo?.url;
   window.addEventListener('wheel', (e) => {
+    if (system.celestial) return;  // 天球视角：跨度固定，滚轮不切档/不缩放
     if (e.target && e.target.closest && e.target.closest('#bodyNav, #scaleBar')) return;
     // OrbitControls 的 wheel 监听挂在 canvas（target 阶段），本监听挂在 window
     // （冒泡阶段），执行到这里时 dolly 已完成，读到的相机距离就是本帧真实值。
@@ -2828,6 +2923,16 @@ export function start(system) {
             backdropIndex: closeup.backdropIndex,
             backdrops: closeup.backdrops.map((b) => ({ ids: b.ids, core: b.core, score: b.score })),
           } : null,
+          // 星座天球视角：确认「相机在球心、星按方向投影、连线已渲染」
+          celestial: system.celestial ?? null,
+          constellationLines: constellationLines
+            ? constellationLines.geometry.attributes.position.count / 2 : 0,
+          celestialDirections: system.celestial
+            ? [...byId.entries()].map(([id, n]) => ({
+                id,
+                pos: n.group.position.toArray().map((v) => +v.toFixed(4)),
+              }))
+            : [],
           zoomMode: follow ? 'continuous' : 'tiers',
           backdropDir: closeup?.backdrops[closeup.backdropIndex]?.dir ?? null,
           backdropCount,

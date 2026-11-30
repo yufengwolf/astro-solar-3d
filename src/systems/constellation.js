@@ -1,0 +1,240 @@
+/**
+ * 天球投影星座视角工厂 —— 把 src/data/constellations.js 的 88 星座数据
+ * 变成 main.js 能直接渲染的 system 配置。
+ *
+ * 这不是物理三维结构：星座里的恒星彼此相距几十到几千光年，在真实三维空间里
+ * 根本不构成图案。这里模拟的是「站在地球抬头看天空」——所有星按 J2000 方向
+ * 投影到同一个天球上，连线是 Stellarium 的传统星图约定。
+ *
+ * 坐标约定（与银河系页的 kpc 场景完全不同，本页专用）：
+ *  · 天球半径 = CELESTIAL_RADIUS 场景单位；太阳在原点（球心）。
+ *  · 方向向量：ra=0,dec=0 → +X；ra=90°,dec=0 → +Z；dec=+90° → +Y。
+ *  · 相机在球心内侧一点，朝该星座平均方向看出去——看到的就是夜空图案。
+ *
+ * 复用 main.js 渲染内核、信息卡、点击拾取、导航；不新增 HTML / Vite 入口。
+ */
+import {
+  CONSTELLATIONS, CELESTIAL_RADIUS,
+} from '../data/constellations.js';
+import { byId, isEnglish } from '../universe.js';
+
+const BY_ID = new Map(CONSTELLATIONS.map((c) => [c.id, c]));
+export const CONSTEL_BY_ID = BY_ID;
+export const isConstellationNode = (id) => BY_ID.has(id);
+
+/** 由 HIP 反查所属星座（供信息卡「查看星座」按钮用） */
+const HIP_TO_CONSTEL = new Map();
+for (const c of CONSTELLATIONS) {
+  for (const s of c.stars) HIP_TO_CONSTEL.set(s.hip, c.id);
+}
+export function constellationOfHip(hip) { return HIP_TO_CONSTEL.get(Number(hip)) ?? null; }
+
+/** 由英文星名反查（心宿二 Antares 等 POINT_STARS 没有 hip 字段时用） */
+const NAME_TO_CONSTEL = new Map();
+for (const c of CONSTELLATIONS) {
+  for (const s of c.stars) {
+    if (s.name) NAME_TO_CONSTEL.set(s.name.toLowerCase(), c.id);
+  }
+}
+export function constellationOfName(name) {
+  return name ? NAME_TO_CONSTEL.get(String(name).toLowerCase()) ?? null : null;
+}
+
+/** 由 def 反查星座节点 id：优先 HIP，其次英文名，最后中文名 */
+export function constellationOfDef(def) {
+  if (!def) return null;
+  const hip = def.hip ?? def.hipId ?? (typeof def.id === 'string' && /^hip_\d+$/.test(def.id)
+    ? Number(def.id.slice(4)) : null);
+  const byHip = constellationOfHip(hip);
+  if (byHip) return byHip;
+  const byName = constellationOfName(def.nameEn) ?? constellationOfName(def.name);
+  if (byName) return byName;
+  // 银河系页的恒星名形如「心宿二（天蝎座 α）」：从括号里的星座中文名反查。
+  // 只在明确出现「XX座」时才匹配，避免把「仙女座星系」误判为星座成员。
+  const m = /（([^）]*座)/.exec(def.name ?? '');
+  if (m) {
+    const zh = m[1];
+    const hit = CONSTELLATIONS.find((c) => c.zh === zh);
+    if (hit) return hit.id;
+  }
+  // 兜底：按 J2000 坐标做角距配准。星表里同方向 <0.15° 视为同一颗——
+  // 这是权威观测数据之间的几何匹配，不依赖显示名称。
+  if (Number.isFinite(def.ra) && Number.isFinite(def.dec)) {
+    const ra = def.ra, dec = def.dec;
+    let best = null, bestCos = Math.cos(0.15 * Math.PI / 180);
+    for (const c of CONSTELLATIONS) {
+      for (const s of c.stars) {
+        const cosAng = Math.sin(dec * Math.PI / 180) * Math.sin(s.dec * Math.PI / 180)
+          + Math.cos(dec * Math.PI / 180) * Math.cos(s.dec * Math.PI / 180)
+            * Math.cos((ra - s.ra) * Math.PI / 180);
+        if (cosAng > bestCos) { bestCos = cosAng; best = c.id; }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+/** 天球方向（单位向量），ra/dec 单位度 */
+export function celestialDirection(raDeg, decDeg) {
+  const ra = raDeg * Math.PI / 180, dec = decDeg * Math.PI / 180;
+  return [
+    Math.cos(dec) * Math.cos(ra),
+    Math.sin(dec),
+    Math.cos(dec) * Math.sin(ra),
+  ];
+}
+
+/** 星等 → 显示半径：亮星稍大，暗星仍可见；不是物理半径 */
+function starDisplaySize(mag) {
+  return Math.max(0.55, 2.6 - 0.28 * mag);
+}
+
+/** 光谱型粗略色温（仅供识别，不冒充测光） */
+export function spectralColor(spect) {
+  const s = (spect || '').trim().toUpperCase();
+  if (s.startsWith('O')) return 0x9bb0ff;
+  if (s.startsWith('B')) return 0xaabfff;
+  if (s.startsWith('A')) return 0xcad7ff;
+  if (s.startsWith('F')) return 0xf8f7ff;
+  if (s.startsWith('G')) return 0xfff4ea;
+  if (s.startsWith('K')) return 0xffd2a1;
+  if (s.startsWith('M')) return 0xffcc6f;
+  return 0xffffff;
+}
+
+/** 星名：优先正式名，否则拜耳名 + 星座缩写，最后 HIP 号 */
+function starLabel(star, abbr, en) {
+  if (star.name) return star.name;
+  if (star.bayer) return en ? `${star.bayer} ${abbr}` : `${abbr} ${star.bayer}`;
+  return `HIP ${star.hip}`;
+}
+
+export function makeConstellationView(nodeId) {
+  const c = BY_ID.get(nodeId);
+  if (!c) throw new Error(`未知星座: ${nodeId}`);
+  const en = isEnglish();
+  const R = CELESTIAL_RADIUS;
+
+  const byHip = new Map(c.stars.map((s) => [s.hip, s]));
+
+  // 恒星锚点：天球是"背景"，不做真实物理球。size 只控制可见性。
+  // 只把「连线端点 + 最亮的几颗」做成可点锚点：肉眼星座图就是这些星。
+  // 其余 mag<=6.5 的暗星降到背景点云，不参与拾取也不标名字——
+  // 否则 168 颗星 + 168 个标签会把天蝎座糊成一团白光（实测）。
+  const edgeHips = new Set(c.edges.flat());
+  const highlighted = c.stars.filter((s) => edgeHips.has(s.hip) || s.mag <= 2.2);
+
+  const bodies = highlighted.map((s) => {
+    const dir = celestialDirection(s.ra, s.dec);
+    const pos = dir.map((v) => v * R);
+    const size = starDisplaySize(s.mag) * 0.55;   // 缩小点径，保留亮暗差别
+    return {
+      id: `hip_${s.hip}`,
+      name: starLabel(s, c.abbr, en),
+      nameEn: starLabel(s, c.abbr, true),
+      star: true,
+      pointOnly: true,
+      fixedSize: size,
+      glowSize: size * 3.2,
+      size,
+      color: spectralColor(s.spect),
+      celestialPos: pos,
+      info: {
+        星座: c.zh,
+        星表编号: `HIP ${s.hip}`,
+        赤经: `${(s.ra / 15).toFixed(4)} h`,
+        赤纬: `${s.dec >= 0 ? '+' : ''}${s.dec.toFixed(4)}°`,
+        视星等: s.mag.toFixed(2),
+        光谱型: s.spect || '—',
+        说明: '天球投影位置（不考虑真实距离）；星座归属来自 HYG v3.7 权威星表。',
+      },
+      noLabel: s.mag > 3.2 && !edgeHips.has(s.hip),
+      infoEn: {
+        Constellation: c.en,
+        'Catalogue ID': `HIP ${s.hip}`,
+        'Right ascension': `${(s.ra / 15).toFixed(4)} h`,
+        Declination: `${s.dec >= 0 ? '+' : ''}${s.dec.toFixed(4)}°`,
+        Magnitude: s.mag.toFixed(2),
+        'Spectral type': s.spect || '—',
+        Note: 'Sky-projection position (true direction, no distance); membership from HYG v3.7.',
+      },
+    };
+  });
+
+  // 背景暗星：本星座其余亮星，只画点不标名、不可拾取——保留"满天星"质感。
+  const faint = c.stars.filter((s) => !edgeHips.has(s.hip) && s.mag > 2.2);
+  const faintPoints = [];
+  const faintColors = [];
+  for (const s of faint) {
+    faintPoints.push(...celestialDirection(s.ra, s.dec).map((v) => v * R));
+    const col = spectralColor(s.spect);
+    const k = Math.max(0.25, 0.85 - (s.mag - 2.2) * 0.1);
+    faintColors.push(((col >> 16) & 255) / 255 * k, ((col >> 8) & 255) / 255 * k, (col & 255) / 255 * k);
+  }
+
+  // 连线：Stellarium 折线路径已经转成 HIP 边对；只用本星座亮星。
+  const lineSegments = [];
+  for (const [a, b] of c.edges) {
+    const sa = byHip.get(a), sb = byHip.get(b);
+    if (!sa || !sb) continue;
+    lineSegments.push([
+      celestialDirection(sa.ra, sa.dec).map((v) => v * R * 0.999),
+      celestialDirection(sb.ra, sb.dec).map((v) => v * R * 0.999),
+    ]);
+  }
+
+  // 取景方向：连线两端点的平均方向（比所有星平均更贴近"图案中心"）
+  const anchorHips = new Set();
+  for (const [a, b] of c.edges) { anchorHips.add(a); anchorHips.add(b); }
+  const anchors = [...anchorHips].map((h) => byHip.get(h)).filter(Boolean);
+  const ref = anchors.length ? anchors : c.stars;
+  let cx = 0, cy = 0, cz = 0;
+  for (const s of ref) {
+    const d = celestialDirection(s.ra, s.dec);
+    cx += d[0]; cy += d[1]; cz += d[2];
+  }
+  const len = Math.hypot(cx, cy, cz) || 1;
+  const center = [cx / len, cy / len, cz / len];
+
+  // 图案角半径：用所有锚点相对 center 的最大夹角估算（供取景/调试用）
+  let maxAng = 0;
+  for (const s of ref) {
+    const d = celestialDirection(s.ra, s.dec);
+    const dot = Math.max(-1, Math.min(1, d[0] * center[0] + d[1] * center[1] + d[2] * center[2]));
+    maxAng = Math.max(maxAng, Math.acos(dot));
+  }
+  const patternRadius = R * Math.sin(Math.min(maxAng + 0.06, 1.2));
+
+  // 相机在球心（原点），朝星座中心方向看——这就是「站在地球抬头看天空」。
+  // explicit 让 cameraPose 直接使用这里的位姿，不做 normalize×dist 的轨道页摆位。
+  const target = center.map((v) => v * R);
+
+  return {
+    id: nodeId,
+    label: en ? c.en : c.zh,
+    hasSun: false,
+    starfield: true,
+    // 天球专用：main.js 识别后走 celestialPos 定位而不是公转轨道
+    celestial: { center, radius: R, patternRadius, abbr: c.abbr, count: c.stars.length, edges: c.edges.length },
+    camera: {
+      explicit: true,
+      position: [0, 0, 0],
+      target,
+      maxZoom: R * 0.02,
+    },
+    extent: R * 0.01,   // 避免 farPlane 被星座跨度撑大；球半径 100 足够近
+    // 相机贴着球心：禁止 OrbitControls 的 dolly（滚轮改走"翻到前一/后一星座"）
+    lockCamera: true,
+    scale: { distanceMode: 'linear' },
+    lineSegments,
+    faintStars: { positions: faintPoints, colors: faintColors, count: faint.length },
+    bodies,
+    intro: en
+      ? `Sky view of ${c.en}. Star positions are true J2000 directions projected onto the celestial sphere; line pattern follows Stellarium's IAU western tradition (a convention, not physical structure). Distances are not to scale.`
+      : `${c.zh}天球视角：星点是真实 J2000 方向在天球上的投影，连线来自 Stellarium 西方传统星图（约定，非物理结构）。星点远近不代表真实距离。`,
+    introSource: 'HYG v3.7 + Stellarium modern_iau',
+  };
+}
+
+export default makeConstellationView;
