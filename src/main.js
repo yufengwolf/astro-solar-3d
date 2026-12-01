@@ -674,9 +674,9 @@ export function start(system) {
   bloomPass.radius = 0.9;
   composer.addPass(bloomPass);
 
-  // 星际跃迁：页内径向光条 pass（懒激活，非跃迁时零开销）。
-  // 必须是 composer 最后一个 pass，把前面所有层一起做径向拖尾。
-  const warp = createWarp(composer);
+  // 星际跃迁：真实 3D 星场飞驰层，叠加在当前场景上（非跃迁时整层隐藏）。
+  // 传入 scene/camera，星点在相机本地空间沿视线从远向近掠过，近大远小由透视给出。
+  const warp = createWarp(scene, camera);
 
   // 跨页入场隧道由 warp-boot.js 随 HTML 同步铺好（掩盖 JS 加载期）；
   // 这里在首帧渲染完成后调用 warpArrive() 收尾，见 animate() 的 _warpFirstFrame。

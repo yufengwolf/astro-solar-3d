@@ -104,9 +104,9 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
   finally { c?.close(); await closeTab(tab.id); }
 }
 
-// ---------- 测试 2：跨页跃迁出场遮罩 ----------
+// ---------- 测试 2：跨页跃迁出场（当前 3D 星场加速脉冲）----------
 {
-  console.log('=== 测试2：跨页跃迁（导航下钻按钮触发出场遮罩）===');
+  console.log('=== 测试2：跨页跃迁（下钻触发当前 3D 星场加速脉冲）===');
   const tab = await newTab(`${BASE}/cosmos.html?node=localgroup&debug=1`);
   let c;
   try {
@@ -114,16 +114,15 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     await c.send('Runtime.enable'); await c.send('Log.enable'); await c.send('Page.enable');
     await sleep(3000);
 
-    // 注入桩：拦住真正的导航，只观察遮罩与标记（避免页面真的跳走打断验证）
-    await evaluate(c, `window.__navStub = null;
-      const _set = Object.getOwnPropertyDescriptor(Location.prototype, 'href');
-      // 直接检查：点击下钻按钮后遮罩 class 与 sessionStorage 标记
-      window.__probe = () => ({
-        veilClass: document.getElementById('astroWarpVeil')?.className ?? '',
-        flag: sessionStorage.getItem('astroWarpIn'),
-      });`);
+    // 点击下钻前星场隐藏；点击后 pulse 让当前 3D 星场可见飞行，并写下入场标记。
+    // 用 setTimeout 兜底导航前采样（pulse 600ms 后才 location.href）。
+    await evaluate(c, `window.__probe = () => ({
+      warp: window.__astro.state.warp,
+      flag: sessionStorage.getItem('astroWarpIn'),
+    });`);
+    const before = JSON.parse(await evaluate(c, `JSON.stringify(window.__probe())`));
+    check(before.warp.active === false, '出场前星场静止');
 
-    // localgroup 有多个子节点，下钻是下拉：直接点第一个下拉项触发层级跳转
     const clicked = await evaluate(c, `(() => {
       const item = document.querySelector('.un-dd-item');
       if (!item) return { ok:false, reason:'no dropdown item' };
@@ -135,7 +134,7 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     await sleep(120);
     const probe = JSON.parse(await evaluate(c, `JSON.stringify(window.__probe())`));
     console.log(`  点击后: ${JSON.stringify(probe)}`);
-    check(probe.veilClass.includes('warp-out'), '出场遮罩已出现（warp-out）');
+    check(probe.warp.active === true, '出场时当前 3D 星场加速（pulse 激活）');
     check(probe.flag === '1', 'sessionStorage 入场标记已设置');
     check(c.errors.length === 0, `无 JS 异常${c.errors.length ? ': ' + c.errors.slice(0, 2).join(' | ') : ''}`);
   } catch (e) { console.log(`  ERROR ${e.message}`); bad++; }
