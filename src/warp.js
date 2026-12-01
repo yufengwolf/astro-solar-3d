@@ -17,12 +17,17 @@
  *     页的 HTML/JS/CSS，让导航后几乎瞬间出首帧。入场**不再播第二段动画**，
  *     warp-boot.js 只用一层静态深蓝遮罩盖住极短的加载尾巴，首帧即淡出，
  *     自然露出新层级内容——不出现「动画放两遍」或「播完干等」。
+ *     下钻（如银河系点「太阳系」）额外带**飞行终点**：相机在出场动画期间
+ *     沿单调进度曲线从当前位姿真实飞向目标天体的世界坐标，t=1 恰好抵达
+ *     瞬间导航——用户看到「镜头一路飞过去并落定」，而不是星场在静态相机
+ *     前飞驰、末帧突然跳页。
  *
  * 设计约束：
  *  - 星场非激活时整层隐藏，零开销，不影响静态画面与性能。
  *  - 尊重 prefers-reduced-motion：关闭后所有跃迁立即完成（仍执行 onPeak）。
  *  - 不认识任何具体天体/系统，纯视觉 + 回调，便于复用。
  */
+import * as THREE from 'three';
 import { createWarpField } from './warp-field.js';
 
 const REDUCED = () =>
@@ -53,15 +58,35 @@ function exitEnvelope(t) {
   return 1;
 }
 
+// 飞行落点进度曲线：单调 0→1，加速 → 匀速巡航 → 减速落定，t=1 恰好抵达终点。
+// 与 envelope（强度曲线）形状一致但单调递增，供相机位姿插值使用——
+// 起步慢、中段快、末段慢下来正好停在目标天体上，读作「慢慢飞过去并落定」。
+function flyProgress(t) {
+  if (t < ACCEL_END) {
+    // 加速段：smoothstep 从 0 起，覆盖 20% 行程
+    return 0.2 * smooth(t / ACCEL_END);
+  }
+  if (t < CRUISE_END) {
+    // 巡航段：匀速，从 20% 线性推进到 80%
+    const u = (t - ACCEL_END) / (CRUISE_END - ACCEL_END);
+    return 0.2 + 0.6 * u;
+  }
+  // 减速段：smoothstep 落到 1，覆盖最后 20% 行程
+  const u = (t - CRUISE_END) / (1 - CRUISE_END);
+  return 0.8 + 0.2 * smooth(u);
+}
+
 // 模块级持有当前控制器，供跨页出场调用 pulse()（当前场景加速冲出去）。
 let activeWarp = null;
 
 /**
  * @param {THREE.Scene} scene
  * @param {THREE.PerspectiveCamera} camera
+ * @param {object} [controls] OrbitControls（飞行过渡需要插值它的 target；
+ *        传入后飞行期间会临时接管相机，避免阻尼/clamp 与位姿插值互拽）
  * @returns 控制器
  */
-export function createWarp(scene, camera) {
+export function createWarp(scene, camera, controls) {
   const field = createWarpField(scene, camera);
 
   const S = {
@@ -71,9 +96,12 @@ export function createWarp(scene, camera) {
     peakAt: 0.5,
     intensity: 1,
     peaked: false,
-    mode: 'warp',          // 'warp' 页内三段式 / 'exit' 跨页加速冲出
+    mode: 'warp',          // 'warp' 页内三段式 / 'exit' 跨页加速冲出 / 'fly' 跨页飞向目标
     onPeak: null,
     onDone: null,
+    flyFrom: null,         // 飞行起点 { pos, target }（世界坐标）
+    flyTo: null,           // 飞行终点 { pos, target }（世界坐标）
+    flyResolve: null,      // 可选：每帧重算终点的函数，返回 { pos, target }
   };
 
   function start(opts = {}) {
@@ -111,9 +139,29 @@ export function createWarp(scene, camera) {
     S.t += Math.max(0, Math.min(dtSec, 0.1)) / S.duration;
     const t = S.t;
 
-    // 页内三段式落定；跨页出场加速后满速保持到末帧（冲出去不减速）。
-    const strength = S.mode === 'exit' ? exitEnvelope(t) : envelope(t);
+    // 页内三段式落定；跨页出场/飞行加速后满速保持到末帧（冲出去不减速）。
+    const strength =
+      S.mode === 'exit' || S.mode === 'fly' ? exitEnvelope(t) : envelope(t);
     field.update(strength * S.intensity, dtSec, camera);
+
+    // 飞行过渡：相机沿单调进度曲线从起点位姿真实飞向终点位姿，t=1 恰好抵达。
+    // 飞行期间由 warp 临时接管相机（main.js 跳过 controls.update()），
+    // 位姿插值不被 OrbitControls 的阻尼/clamp 互拽。
+    // 终点支持动态解析（resolve）：目标天体若随场景自转，每帧重算终点，
+    // 镜头一路追着移动的目标飞，末帧精确落定。
+    if (S.mode === 'fly' && S.flyFrom && S.flyTo) {
+      if (typeof S.flyResolve === 'function') {
+        const to = S.flyResolve();
+        if (to) S.flyTo = { pos: to.pos, target: to.target ?? to.pos };
+      }
+      const p = flyProgress(t);
+      camera.position.lerpVectors(S.flyFrom.pos, S.flyTo.pos, p);
+      if (controls) {
+        controls.target.lerpVectors(S.flyFrom.target, S.flyTo.target, p);
+        // 飞行期间跳过 controls.update()，相机朝向靠这里维持，始终看向移动中的目标。
+        camera.lookAt(controls.target);
+      }
+    }
 
     // 满速段结束那一帧执行真实切换：强度=1、飞得最快，跳变完全不可见；
     // 切换后还有一段减速飞驰作为「落定」，不是切完就干等。
@@ -150,10 +198,50 @@ export function createWarp(scene, camera) {
     return true;
   }
 
-  activeWarp = { pulse };
+  /**
+   * 飞行过渡（跨页下钻专用）：在出场动画的 5 秒内，让相机沿单调进度曲线
+   * 从当前位姿真实飞向目标天体的世界坐标，t=1 恰好抵达瞬间导航。
+   * 与 pulse 的区别：pulse 只有星场飞驰、相机不动；flyTo 额外做相机位姿插值，
+   * 用户看到「镜头一路飞过去并落定」。星场飞驰照常（强度用 exitEnvelope）。
+   *
+   * @param {object} opts
+   * @param {{pos: THREE.Vector3, target?: THREE.Vector3}} opts.to 终点位姿（世界坐标）
+   * @param {Function} [opts.resolve] 可选，每帧重算终点（目标随场景自转时用）
+   * @param {Function} [opts.onDone] t=1 抵达瞬间的回调（导航）
+   * @param {number} [opts.seconds] 飞行时长，默认 5
+   * @returns 是否成功启动
+   */
+  function flyTo(opts = {}) {
+    if (REDUCED()) { try { opts.onDone?.(); } catch { /* ignore */ } return false; }
+    if (S.active) return false;   // 不打断正在进行的跃迁
+    if (!opts.to || !opts.to.pos) return false;
+    // 起点取当前真实位姿，保证从用户眼前的位置起飞。
+    S.flyFrom = {
+      pos: camera.position.clone(),
+      target: controls ? controls.target.clone() : camera.position.clone(),
+    };
+    S.flyTo = {
+      pos: opts.to.pos.clone(),
+      target: (opts.to.target ?? opts.to.pos).clone(),
+    };
+    S.flyResolve = opts.resolve ?? null;
+    S.active = true;
+    S.t = 0;
+    S.mode = 'fly';
+    S.duration = Math.max(0.2, Number(opts.seconds) || 5);
+    S.peakAt = 2;              // 飞行不切档
+    S.intensity = 1;
+    S.onPeak = null;
+    S.onDone = opts.onDone ?? (() => field.hide());
+    field.update(0.0001, 1 / 60, camera);
+    return true;
+  }
+
+  activeWarp = { pulse, flyTo };
 
   const strengthNow = () => (S.active
-    ? +(S.mode === 'exit' ? exitEnvelope(S.t) : envelope(S.t)).toFixed(3)
+    ? +(S.mode === 'exit' || S.mode === 'fly'
+      ? exitEnvelope(S.t) : envelope(S.t)).toFixed(3)
     : 0);
 
   return {
@@ -162,7 +250,9 @@ export function createWarp(scene, camera) {
     abort,
     update,
     pulse,
+    flyTo,
     get active() { return S.active; },
+    get flying() { return S.active && S.mode === 'fly'; },
     get strength() { return strengthNow(); },
     get state() {
       return { active: S.active, strength: strengthNow(), t: +S.t.toFixed(3) };
@@ -201,8 +291,15 @@ function prewarm(url) {
 /**
  * 出场：当前 3D 星空完整飞驰 5 秒（唯一一段动画），末帧才导航。
  * 动画期间预热目标页资源，让导航后几乎瞬间出首帧。
+ *
+ * 若传入 flyTo，则升级为**飞行过渡**：相机在出场动画期间沿单调进度曲线
+ * 从当前位姿真实飞向 flyTo 的目标天体世界坐标，t=1 恰好抵达瞬间导航，
+ * 用户看到「镜头一路飞过去并落定」。
+ *
+ * @param {string} url 目标页地址
+ * @param {object} [flyTo] 可选飞行终点 { to, resolve, seconds }
  */
-export function navigateWithWarp(url) {
+export function navigateWithWarp(url, flyTo) {
   if (!url) return;
   if (REDUCED()) { location.href = url; return; }
   try { sessionStorage.setItem(FLAG, '1'); } catch { /* 隐私模式下忽略 */ }
@@ -215,7 +312,11 @@ export function navigateWithWarp(url) {
   };
   // 星场未就绪/已在跃迁中也要能导航：退化为立即跳转。
   try {
-    if (!activeWarp?.pulse(OUT_MS / 1000, go)) go();
+    // 有飞行终点走 flyTo（相机真实飞行），否则走 pulse（仅星场飞驰）。
+    const started = flyTo
+      ? activeWarp?.flyTo?.({ ...flyTo, onDone: go })
+      : activeWarp?.pulse(OUT_MS / 1000, go);
+    if (!started) go();
   } catch { go(); }
 }
 

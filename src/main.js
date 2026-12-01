@@ -676,7 +676,8 @@ export function start(system) {
 
   // 星际跃迁：真实 3D 星场飞驰层，叠加在当前场景上（非跃迁时整层隐藏）。
   // 传入 scene/camera，星点在相机本地空间沿视线从远向近掠过，近大远小由透视给出。
-  const warp = createWarp(scene, camera);
+  // 传入 controls：跨页下钻的飞行过渡需要插值它的 target，飞行期间临时接管相机。
+  const warp = createWarp(scene, camera, controls);
 
   // 跨页入场隧道由 warp-boot.js 随 HTML 同步铺好（掩盖 JS 加载期）；
   // 这里在首帧渲染完成后调用 warpArrive() 收尾，见 animate() 的 _warpFirstFrame。
@@ -1923,7 +1924,12 @@ export function start(system) {
         go.title = t('childTitle', goLabel);
         go.onclick = (ev) => {
           ev.stopPropagation();
-          navigateWithWarp(universeHref(e.def.stellarSystem ?? e.def.id) ?? e.def.childSystem);
+          // 下钻走飞行过渡：镜头在出场动画期间真实飞向该天体的世界坐标，
+          // t=1 恰好抵达瞬间导航，用户看到「一路飞过去并落定」而非突然跳页。
+          navigateWithWarp(
+            universeHref(e.def.stellarSystem ?? e.def.id) ?? e.def.childSystem,
+            flyTargetFor(e.def, e.id)
+          );
         };
         row.appendChild(go);
       }
@@ -2296,7 +2302,13 @@ export function start(system) {
       btn.className = 'child-btn';
       const goLabel = t('childBtn', systemName(def.childSystemLabel ?? bodyName(def)));
       btn.textContent = goLabel;
-      btn.onclick = () => { navigateWithWarp(universeHref(def.stellarSystem ?? def.id) ?? def.childSystem); };
+      btn.onclick = () => {
+        // 下钻走飞行过渡：镜头真实飞向该天体的世界坐标，落定瞬间导航。
+        navigateWithWarp(
+          universeHref(def.stellarSystem ?? def.id) ?? def.childSystem,
+          flyTargetFor(def, def.id)
+        );
+      };
       box.querySelector('.planet-info-content').appendChild(btn);
     }
     // 星座天球视角：能在 HYG 权威星表里按 HIP / 星名找到归属的恒星，
@@ -2423,6 +2435,30 @@ export function start(system) {
     if (dir.lengthSq() < 1e-12) dir.set(0, 0.42, 1);
     dir.normalize().multiplyScalar(followDistance(def));
     beginFollow(def, object, dir, 'fly');
+  }
+
+  /**
+   * 计算跨页下钻的飞行终点位姿：目标天体的世界坐标 + 相机偏移。
+   * 复用聚焦取景的同一套公式（世界坐标 + followDistance 偏移），保证飞行
+   * 落点与「点进去之后聚焦」的位姿一致，导航后目标页已聚焦该天体，观感连续。
+   * 返回 { to, resolve }：to 是初始终点；resolve 每帧重算终点——银河系自转时
+   * 天体世界坐标在变，镜头一路追着飞，末帧精确落定在它当时的位置上。
+   */
+  function flyTargetFor(def, id) {
+    const obj = id ? focusObjectOf(id) : null;
+    if (!obj || !def) return null;
+    const wp = new THREE.Vector3();
+    obj.getWorldPosition(wp);
+    const dir = camera.position.clone().sub(wp);
+    if (dir.lengthSq() < 1e-12) dir.set(0, 0.42, 1);
+    dir.normalize().multiplyScalar(followDistance(def));
+    const to = { pos: wp.clone().add(dir), target: wp.clone() };
+    const resolve = () => {
+      obj.getWorldPosition(wp);
+      // 偏移方向保持起飞时的方向（不随自转旋转），只让镜头追着天体位置走。
+      return { pos: wp.clone().add(dir), target: wp.clone() };
+    };
+    return { to, resolve };
   }
 
   window.addEventListener('mousemove', (e) => {
@@ -2552,7 +2588,8 @@ export function start(system) {
 
     // 跟随镜头：天体位置已按本帧时间更新，先把相机与 controls.target 同步过去，
     // 再做拾取 / 标签投影，避免慢一帧。飞行中的收敛也在 updateFollow 内完成。
-    if (follow) updateFollow(dtSec);
+    // 飞行过渡期间由 warp 接管相机位姿，这里让路，避免与位姿插值互拽。
+    if (follow && !warp.flying) updateFollow(dtSec);
 
     // 悬停描边
     raycaster.setFromCamera(mouse, camera);
@@ -2560,7 +2597,8 @@ export function start(system) {
     outlinePass.selectedObjects = hits.length ? [hits[0].object] : [];
 
     // 相机飞行：视角切换 / 关闭信息卡后返回基准点（跟随与聚焦飞行已在上面处理）
-    if (flying) {
+    // 飞行过渡期间由 warp 接管相机位姿，这里的 lerp 让路，避免互相拽动。
+    if (flying && !warp.flying) {
       camera.position.lerp(flyPos, 0.05);
       controls.target.lerp(flyTarget, 0.05);
       // 收敛阈值必须随档位缩放：固定 0.5 对全景档（相机距 50）没问题，
@@ -2575,7 +2613,11 @@ export function start(system) {
     }
 
     if (skyPoints) skyPoints.position.copy(camera.position); // 天球以相机为中心 = 无限远
-    if (system.celestial) {
+    if (warp.flying) {
+      // 飞行过渡期间相机位姿与朝向已由 warp.update 写入（含 camera.lookAt），
+      // 跳过 controls.update() 与天球分支：阻尼 / min-max clamp / 球心归零
+      // 都会与位姿插值互拽，破坏「一路飞过去并落定」的观感。
+    } else if (system.celestial) {
       // 天球视角：相机固定在球心，OrbitControls 的 update() 会把它拉回
       // target 周围（实测会漂到 target×0.98），所以整个跳过；
       // 视线方向由上面的 pointermove 直接改 controls.target。
@@ -2984,8 +3026,12 @@ export function start(system) {
         if (currentTier < TIERS.length - 1) warpToTier(currentTier + 1);
         else {
           // 最内档继续放大 → 下钻到下一级（银河系→太阳系、本星系群→银河系…）
-          const sunChild = zoomInUrl ?? infoById.get('sun')?.childSystem;
-          if (sunChild) navigateWithWarp(sunChild);
+          const sunDef = infoById.get('sun');
+          const sunChild = zoomInUrl ?? sunDef?.childSystem;
+          if (sunChild) {
+            // 下钻走飞行过渡：镜头真实飞向太阳（下一级系统的中心），落定瞬间导航。
+            navigateWithWarp(sunChild, flyTargetFor(sunDef, 'sun'));
+          }
         }
       } else if (e.deltaY > 0 && d >= controls.maxDistance * 0.985) {
         // 往外滚到本档最外边界才切回上一档，沿用既有 zoomOutTo「到顶即退出」约定。
@@ -3035,6 +3081,8 @@ export function start(system) {
           followMotion: settings.followMotion,
           // 星际跃迁：CDP 用 active/strength/t 验证峰值切档与光条强度包络
           warp: warp.state,
+          // 飞行过渡：CDP 用 warpFlying 确认跨页下钻进入相机飞行模式（区别于纯星场出场）
+          warpFlying: warp.flying,
           camera: camera.position.toArray(),
           target: controls.target.toArray(),
           // 恒星近景 LOD：真实浏览器 / CDP 用来验证「大档零球、特写唯一球」
