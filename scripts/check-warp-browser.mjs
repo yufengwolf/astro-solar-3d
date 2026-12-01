@@ -109,9 +109,9 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
   finally { c?.close(); await closeTab(tab.id); }
 }
 
-// ---------- 测试 2：跨页跃迁出场（当前 3D 星场加速脉冲）----------
+// ---------- 测试 2：跨页跃迁出场（唯一动画，5 秒完整飞驰）----------
 {
-  console.log('=== 测试2：跨页跃迁（下钻触发当前 3D 星场加速脉冲）===');
+  console.log('=== 测试2：跨页跃迁（下钻触发 5 秒出场动画）===');
   const tab = await newTab(`${BASE}/cosmos.html?node=localgroup&debug=1`);
   let c;
   try {
@@ -119,8 +119,8 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     await c.send('Runtime.enable'); await c.send('Log.enable'); await c.send('Page.enable');
     await sleep(3000);
 
-    // 点击下钻前星场隐藏；点击后 pulse 让当前 3D 星场可见飞行，并写下入场标记。
-    // 用 setTimeout 兜底导航前采样（pulse 600ms 后才 location.href）。
+    // 点击下钻前星场隐藏；点击后唯一动画（5 秒出场飞驰）激活并写标记。
+    // 导航在 5 秒末帧才发生，120ms 采样在动画早期，安全。
     await evaluate(c, `window.__probe = () => ({
       warp: window.__astro.state.warp,
       flag: sessionStorage.getItem('astroWarpIn'),

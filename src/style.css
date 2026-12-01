@@ -867,16 +867,20 @@ body.embed #bodyLabels { z-index: 9; }
 }
 
 /* ============================================================
-   星际跃迁：真实 3D 星场（非 CSS 假场景）
+   星际跃迁：全程只有一段动画（旧页 3D 星场完整飞驰 5 秒）
    · 页内：warp-field.js 的 WebGL 星点飞驰层，叠加在当前 3D 场景上；
-   · 跨页出场：当前场景的星场短促加速 pulse(600ms) 后导航；
-   · 跨页入场：warp-boot.js 同步铺同款 canvas 透视星场盖住加载期，
-     main.js 首帧后减速淡出。这里只留 canvas 容器的极简样式。
+   · 跨页出场：当前场景星场完整飞驰 5 秒，末帧导航；
+   · 跨页入场：warp-boot.js 只铺一层静态深蓝遮罩盖住极短加载尾巴，
+     main.js 首帧后立即淡出。这里只留遮罩容器的极简样式，无动画。
    ============================================================ */
-#astroWarpField {
+#astroWarpVeil {
   position: fixed; inset: 0; z-index: 100001;
   pointer-events: none;
+  background: radial-gradient(circle at center, #0b1230 0%, #05070f 75%);
+  opacity: 1;
+  transition: opacity 220ms ease;
 }
+#astroWarpVeil.warp-fade { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  #astroWarpField { display: none !important; }
+  #astroWarpVeil { display: none !important; }
 }

@@ -68,66 +68,73 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     })()`);
     check(clicked, '点击层级下钻项');
 
-    // 出场期间检查当前 3D 星场加速脉冲
+    // 唯一动画在旧页出场：完整 5 秒飞驰，采样包络（加速→满速保持）
     await sleep(120);
-    const out = JSON.parse(await ev(c, `JSON.stringify({
+    const out0 = JSON.parse(await ev(c, `JSON.stringify({
       warp: window.__astro?.state?.warp || null,
       flag: sessionStorage.getItem('astroWarpIn'),
     })`));
-    console.log(`  出场: ${JSON.stringify(out)}`);
-    check(out.warp && out.warp.active === true, '旧页当前 3D 星场加速（pulse 激活）');
-    check(out.flag === '1', 'sessionStorage 入场标记已设置');
+    console.log(`  出场起始: ${JSON.stringify(out0)}`);
+    check(out0.warp && out0.warp.active === true, '旧页 3D 星场飞驰（唯一动画激活）');
+    check(out0.flag === '1', 'sessionStorage 入场标记已设置');
 
-    // 高频轮询新页 canvas 星场：JS bundle 加载阶段就该看到 #astroWarpField
-    let fieldSeen = false; let fieldAtMs = 0; let fieldReady = ''; let goneAtMs = 0;
-    const envSamples = [];
+    // CDP 侧轮询：旧页出场期间采 warp 包络（存 Node，不随导航丢失）；
+    // 导航后采新页静态遮罩。两者在同一循环里，按 URL 区分。
+    let veilSeen = false; let veilAtMs = 0; let veilReady = ''; let goneAtMs = 0;
+    let canvasEverSeen = false;
+    const exitSamples = [];
     const t0 = Date.now();
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 180; i++) {
       await sleep(70);
       let s;
       try {
         s = await ev(c, `JSON.stringify({
           url: location.pathname,
-          field: !!document.getElementById('astroWarpField'),
+          veil: !!document.getElementById('astroWarpVeil'),
+          canvas: !!document.getElementById('astroWarpField'),
           ready: document.readyState,
-          p: window.__warpBoot ? window.__warpBoot.progress : null,
-          env: window.__warpBoot ? window.__warpBoot.env : null,
+          warp: window.__astro?.state?.warp || null,
         })`);
       } catch { continue; }  // 导航瞬间执行上下文销毁，跳过
       const d = JSON.parse(s);
-      if (d.field && !fieldSeen) {
-        fieldSeen = true; fieldAtMs = Date.now() - t0; fieldReady = d.ready;
-        console.log(`  canvas 星场出现: +${fieldAtMs}ms  readyState=${d.ready}  url=${d.url}`);
+      if (d.canvas) canvasEverSeen = true;
+      // 旧页还在、出场动画激活 → 记包络样本（at 用墙钟，跨页不丢）
+      if (d.warp && d.warp.active && !d.url.includes('galaxy')) {
+        exitSamples.push({ t: d.warp.t, s: d.warp.strength, at: Date.now() - t0 });
+      }
+      if (d.veil && !veilSeen) {
+        veilSeen = true; veilAtMs = Date.now() - t0; veilReady = d.ready;
+        console.log(`  静态遮罩出现: +${veilAtMs}ms  readyState=${d.ready}  url=${d.url}`);
         const shot = await c.send('Page.captureScreenshot', { format: 'png' });
         writeFileSync('.tmp/warp-tunnel.png', Buffer.from(shot.data, 'base64'));
       }
-      if (d.field && d.p !== null) envSamples.push({ p: d.p, env: d.env });
-      if (d.url.includes('galaxy') && fieldSeen && !d.field) { goneAtMs = Date.now() - t0; break; }
+      if (d.url.includes('galaxy') && veilSeen && !d.veil) { goneAtMs = Date.now() - t0; break; }
     }
-    check(fieldSeen, '新页同步引导脚本插入了 canvas 透视星场（不等 JS bundle）');
-    check(fieldSeen && fieldReady !== 'complete', `canvas 星场在 JS 加载完成前出现（readyState=${fieldReady}，早于首帧）`);
-    // 5 秒必须全是动画：起步加速 → 中段满速平台 → 末段减速淡出，无静止等待。
-    const early = envSamples.find((x) => x.p > 0.03 && x.p < 0.16);
-    const cruise = envSamples.filter((x) => x.p >= 0.25 && x.p <= 0.65);
-    const late = envSamples.find((x) => x.p > 0.82 && x.p < 0.98);
-    check(early && early.env < 0.8, `起步是加速段（env=${early ? early.env.toFixed(2) : 'n/a'}）`);
-    check(cruise.length >= 3 && cruise.every((x) => x.env === 1), `中段满速平台持续飞驰（${cruise.length} 次采样 env=1）`);
-    check(late && late.env < 0.8, `末段是减速淡出段（env=${late ? late.env.toFixed(2) : 'n/a'}）`);
-    console.log(`  canvas 星场存活 ${goneAtMs - fieldAtMs}ms（动画时长约 5 秒）`);
-    check(goneAtMs - fieldAtMs >= 3500 && goneAtMs - fieldAtMs <= 6000, 'canvas 星场按 5 秒动画弧线自然收尾（非到点干等）');
+    check(veilSeen, '新页同步引导脚本插入静态遮罩（不等 JS bundle）');
+    check(!canvasEverSeen, '入场不再有第二段 canvas 星场动画');
 
-    // 最终：canvas 移除、无残留
-    await sleep(1200);
+    // 出场包络：加速段 <1 → 满速保持 1 到末帧，全程 5 秒无静止
+    const durMs = exitSamples.length ? exitSamples[exitSamples.length - 1].at - exitSamples[0].at : 0;
+    const early = exitSamples.find((x) => x.t > 0.03 && x.t < 0.16);
+    const cruise = exitSamples.filter((x) => x.t >= 0.3 && x.t <= 0.95);
+    console.log(`  出场采样 ${exitSamples.length} 帧，时长 ${Math.round(durMs)}ms，末帧 t=${exitSamples[exitSamples.length - 1]?.t}`);
+    check(durMs >= 4500, `唯一动画走满约 5 秒（实测 ${Math.round(durMs)}ms）`);
+    check(early && early.s < 0.8, `起步是加速段（strength=${early ? early.s.toFixed(2) : 'n/a'}）`);
+    check(cruise.length >= 5 && cruise.every((x) => x.s === 1), `满速保持到末帧（${cruise.length} 帧 strength=1，无静止等待）`);
+
+    // 最终：遮罩移除、无残留
+    await sleep(600);
     const final = await ev(c, `JSON.stringify({
       url: location.pathname,
-      field: !!document.getElementById('astroWarpField'),
+      veil: !!document.getElementById('astroWarpVeil'),
+      canvas: !!document.getElementById('astroWarpField'),
       flag: sessionStorage.getItem('astroWarpIn'),
       nav: document.querySelector('.universe-nav')?.id || '',
     })`);
     const f = JSON.parse(final);
     console.log(`  最终: ${final}`);
     check(f.url.includes('galaxy'), '导航到银河系页');
-    check(!f.field, 'canvas 星场最终清除、无残留');
+    check(!f.veil && !f.canvas, '静态遮罩最终清除、无残留');
     check(f.flag === null, '跃迁标记已消费');
     check(f.nav === 'universeNav', '新页导航条已挂载（首帧完成）');
     check(c.errors.length === 0, `无 JS 异常${c.errors.length ? ': ' + c.errors.slice(0, 2).join(' | ') : ''}`);
@@ -148,19 +155,20 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     console.log(`  带跃迁标记的卡片: ${marked}`);
     check(marked >= 9, '首页卡片都已标记 data-warp');
 
+    // 首页无 3D 星场（无 activeWarp），卡片走「直接导航 + 静态遮罩收尾」：
+    // 不能干等 5 秒（无动画可播），也不该有第二段动画。
+    const hasField = await ev(c, `!!window.__astro?.warp?.field`);
+    console.log(`  首页 3D 星场: ${hasField}`);
     await ev(c, `document.querySelector('a.home-card[data-warp]').click()`);
-    await sleep(120);
-    const flag = await ev(c, `sessionStorage.getItem('astroWarpIn')`);
-    check(flag === '1', '首页卡片点击设置入场标记（走跃迁）');
-
-    let fieldSeen = false;
-    for (let i = 0; i < 80; i++) {
-      await sleep(70);
-      let s;
-      try { s = await ev(c, `!!document.getElementById('astroWarpField')`); } catch { continue; }
-      if (s) { fieldSeen = true; break; }
-    }
-    check(fieldSeen, '首页跳转同样铺 canvas 星场');
+    await sleep(400);
+    const after = JSON.parse(await ev(c, `JSON.stringify({
+      url: location.pathname,
+      veil: !!document.getElementById('astroWarpVeil'),
+      flag: sessionStorage.getItem('astroWarpIn'),
+    })`));
+    console.log(`  点击后: ${JSON.stringify(after)}`);
+    check(after.url !== 'index.html' && !after.url.includes('index'), '首页卡片导航到目标页');
+    check(!hasField, '首页无 3D 星场，退化为直接导航（不干等、不播第二段动画）');
     check(c.errors.length === 0, `无 JS 异常${c.errors.length ? ': ' + c.errors.slice(0, 2).join(' | ') : ''}`);
   } catch (e) { console.log(`  ERROR ${e.message}`); bad++; }
   finally { c?.close(); await closeTab(tab.id); }

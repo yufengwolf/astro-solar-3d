@@ -11,12 +11,12 @@
  *     的空档。真实档位/相机切换在满速段结束那一帧执行，用户只看到穿越后
  *     继续减速、清晰落定，看不到跳变。
  *
- *  2. 跨页跃迁 —— 层级跳转走 location.href 整页刷新，WebGL 无法跨页延续：
- *     · 出场：调用当前页的 3D 星场做一次短脉冲加速（pulse），即「从当前位置
- *       加速冲出去」，随即导航；
- *     · 入场：新页 HTML 一到，warp-boot.js 同步铺一段同款 canvas 透视星场
- *       （1/z 投影、星点拉成长轨、深蓝底白星点），盖住 JS bundle 加载期；
- *     · 落定：main.js 首帧后 warpArrive() 让 canvas 星场减速淡出，露出新场景。
+ *  2. 跨页跃迁 —— 层级跳转走 location.href 整页刷新，WebGL 无法跨页延续。
+ *     全程**只有一段动画**：出场时当前 3D 星场按同一条三段式包络完整飞驰
+ *     5 秒（加速→满速→减速落定），末帧才导航。动画期间后台 fetch 预热目标
+ *     页的 HTML/JS/CSS，让导航后几乎瞬间出首帧。入场**不再播第二段动画**，
+ *     warp-boot.js 只用一层静态深蓝遮罩盖住极短的加载尾巴，首帧即淡出，
+ *     自然露出新层级内容——不出现「动画放两遍」或「播完干等」。
  *
  * 设计约束：
  *  - 星场非激活时整层隐藏，零开销，不影响静态画面与性能。
@@ -46,6 +46,13 @@ function envelope(t) {
   return smooth((1 - clamp01(t)) / (1 - CRUISE_END));
 }
 
+// 跨页出场包络：加速 → 满速保持到末帧。出场是「冲出去」，不该减速落定；
+// 末帧仍是满速飞驰，切页瞬间被高速星轨掩盖，自然过渡到新层级内容。
+function exitEnvelope(t) {
+  if (t < ACCEL_END) return smooth(t / ACCEL_END);
+  return 1;
+}
+
 // 模块级持有当前控制器，供跨页出场调用 pulse()（当前场景加速冲出去）。
 let activeWarp = null;
 
@@ -64,6 +71,7 @@ export function createWarp(scene, camera) {
     peakAt: 0.5,
     intensity: 1,
     peaked: false,
+    mode: 'warp',          // 'warp' 页内三段式 / 'exit' 跨页加速冲出
     onPeak: null,
     onDone: null,
   };
@@ -73,6 +81,7 @@ export function createWarp(scene, camera) {
     S.duration = d;
     S.peakAt = clamp01(opts.peakAt ?? CRUISE_END);
     S.intensity = clamp01(opts.intensity ?? 1);
+    S.mode = 'warp';
     S.onPeak = opts.onPeak ?? null;
     S.onDone = opts.onDone ?? null;
     S.t = 0;
@@ -102,8 +111,8 @@ export function createWarp(scene, camera) {
     S.t += Math.max(0, Math.min(dtSec, 0.1)) / S.duration;
     const t = S.t;
 
-    // 三段式包络：整段 5 秒都在动，中段满速巡航，末段才减速落定。
-    const strength = envelope(t);
+    // 页内三段式落定；跨页出场加速后满速保持到末帧（冲出去不减速）。
+    const strength = S.mode === 'exit' ? exitEnvelope(t) : envelope(t);
     field.update(strength * S.intensity, dtSec, camera);
 
     // 满速段结束那一帧执行真实切换：强度=1、飞得最快，跳变完全不可见；
@@ -121,23 +130,31 @@ export function createWarp(scene, camera) {
     }
   }
 
-  /** 跨页出场：当前 3D 星场做一次短促加速冲出，随即由调用方导航。 */
-  function pulse(seconds = 0.6) {
-    if (REDUCED()) return;
-    if (S.active) return;   // 不打断正在进行的页内跃迁
+  /**
+   * 跨页出场：当前 3D 星场完整飞驰一段时间（默认 5 秒），末帧由 onDone 导航。
+   * 这是跨页跃迁唯一的一段动画——不再有入场的第二段。
+   * 返回是否成功启动（已在跃迁中则拒绝，避免叠加）。
+   */
+  function pulse(seconds = 5, onDone = null) {
+    if (REDUCED()) { try { onDone?.(); } catch { /* ignore */ } return false; }
+    if (S.active) return false;   // 不打断正在进行的页内跃迁
     S.active = true;
     S.t = 0;
+    S.mode = 'exit';
     S.duration = Math.max(0.2, seconds);
-    S.peakAt = 0.42;
+    S.peakAt = 2;              // 出场不切档
     S.intensity = 1;
     S.onPeak = null;
-    S.onDone = () => field.hide();
+    S.onDone = onDone ?? (() => field.hide());
     field.update(0.0001, 1 / 60, camera);
+    return true;
   }
 
   activeWarp = { pulse };
 
-  const strengthNow = () => (S.active ? +envelope(S.t).toFixed(3) : 0);
+  const strengthNow = () => (S.active
+    ? +(S.mode === 'exit' ? exitEnvelope(S.t) : envelope(S.t)).toFixed(3)
+    : 0);
 
   return {
     field,
@@ -154,28 +171,55 @@ export function createWarp(scene, camera) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. 跨页跃迁：短脉冲出场 + 随 HTML 同步的 canvas 透视星场（见 warp-boot.js）
+// 2. 跨页跃迁：唯一的 5 秒出场动画 + 后台预热 + 静态遮罩收尾（见 warp-boot.js）
 // ---------------------------------------------------------------------------
 //
 // 时序：
-//   旧页 navigateWithWarp → 当前 3D 星场短促加速 pulse(600ms) → 导航
-//   → 新页 HTML 一到，warp-boot.js 同步铺「同款 canvas 透视星场」按 5 秒
-//     时间线完整播放（加速→满速→减速→淡出），盖住加载期；
-//   → main.js 首帧后 warpArrive() 只是「允许落定」的开关，不再靠 setTimeout
-//     干等时间到，动画本身走完 5 秒即自然结束。
+//   旧页 navigateWithWarp → 当前 3D 星场完整飞驰 5 秒（加速→满速），
+//   同时后台 fetch 目标页 HTML + JS + CSS 预热浏览器缓存；
+//   → 末帧 onDone 才导航 → 新页 warp-boot.js 只铺一层静态深蓝遮罩盖住
+//   极短加载尾巴，main.js 首帧后立刻淡出，自然露出新层级内容。
+//   全程只有出场那一段动画，没有第二段，也没有静止等待。
 const FLAG = 'astroWarpIn';
-const OUT_MS = 600;
+const OUT_MS = 5000;
 
-/** 出场：让当前 3D 星空加速冲出去，再导航，并留标记让新页铺 canvas 星场。 */
+/** 后台预热目标页资源：HTML 里的 modulepreload / stylesheet 全部 fetch 进缓存。 */
+function prewarm(url) {
+  if (typeof fetch !== 'function') return;
+  fetch(url, { credentials: 'same-origin' })
+    .then((r) => (r.ok ? r.text() : null))
+    .then((html) => {
+      if (!html) return null;
+      const base = new URL(url, location.href);
+      const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)]
+        .map((m) => new URL(m[1], base).href);
+      return Promise.all(assets.map((u) => fetch(u, { credentials: 'same-origin' }).catch(() => {})));
+    })
+    .catch(() => { /* 预热失败不影响导航，只是首帧慢一点 */ });
+}
+
+/**
+ * 出场：当前 3D 星空完整飞驰 5 秒（唯一一段动画），末帧才导航。
+ * 动画期间预热目标页资源，让导航后几乎瞬间出首帧。
+ */
 export function navigateWithWarp(url) {
   if (!url) return;
   if (REDUCED()) { location.href = url; return; }
   try { sessionStorage.setItem(FLAG, '1'); } catch { /* 隐私模式下忽略 */ }
-  try { activeWarp?.pulse(OUT_MS / 1000); } catch { /* 星场未就绪也要能导航 */ }
-  setTimeout(() => { location.href = url; }, OUT_MS);
+  prewarm(url);
+  let navigated = false;
+  const go = () => {
+    if (navigated) return;
+    navigated = true;
+    location.href = url;
+  };
+  // 星场未就绪/已在跃迁中也要能导航：退化为立即跳转。
+  try {
+    if (!activeWarp?.pulse(OUT_MS / 1000, go)) go();
+  } catch { go(); }
 }
 
-/** 首帧渲染完成后收尾 canvas 星场。main.js 在 animate() 跑过首帧后调用。 */
+/** 首帧渲染完成后收尾静态遮罩。main.js 在 animate() 跑过首帧后调用。 */
 export function warpArrive() {
   try { window.warpArrive?.(); } catch { /* ignore */ }
 }
