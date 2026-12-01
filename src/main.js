@@ -1528,8 +1528,7 @@ export function start(system) {
     next = Math.max(0, Math.min(TIERS ? TIERS.length - 1 : 0, next));
     if (warp.active || next === currentTier) return false;
     warp.start({
-      duration: 1.15,
-      peakAt: 0.52,
+      duration: 5,
       onPeak: () => applyTier(next, { instant: true, ...extraOpts }),
     });
     return true;
@@ -1837,7 +1836,7 @@ export function start(system) {
     };
     // 深链即时到位（opts.warp=false）或已在跃迁中：直接定位，不叠加动画。
     if (opts.warp === false || warp.active) { land(); return; }
-    warp.start({ duration: 0.95, peakAt: 0.5, onPeak: land });
+    warp.start({ duration: 5, onPeak: land });
   }
 
   // 构建左侧天体快捷菜单：列出当前系统所有天体，点击即切到对应视角

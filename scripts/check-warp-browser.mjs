@@ -70,7 +70,7 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
       window.__astro.warpTo(2);
       (function sample(){
         const s = window.__astro.state;
-        window.__samples.push({ t: s.warp.t, strength: s.warp.strength, active: s.warp.active, tier: s.tierIndex });
+        window.__samples.push({ t: s.warp.t, strength: s.warp.strength, active: s.warp.active, tier: s.tierIndex, at: performance.now() });
         if (s.warp.active) requestAnimationFrame(sample);
       })();`);
 
@@ -95,7 +95,12 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     console.log(`  结束时 tierIndex=${after.tierIndex}  warp=${JSON.stringify(after.warp)}`);
     check(peak > 0.85, '光条强度达到峰值（>0.85）');
     check(samples.some((s) => s.strength < 0.1) && samples[samples.length - 1].strength < 0.05, '强度回落到 0（包络完整）');
-    check(switchSample && switchSample.strength >= 0.9, '档位切换发生在强度峰值帧（>=0.9）');
+    // 5 秒必须全是动画：中段有满速平台，不是「一闪而过再干等」。
+    const cruise = samples.filter((s) => s.t >= 0.25 && s.t <= 0.65);
+    check(cruise.length >= 8 && cruise.every((s) => s.strength === 1), `中段满速平台持续飞驰（${cruise.length} 帧强度=1）`);
+    const durMs = samples.length ? samples[samples.length - 1].at - samples[0].at : 0;
+    check(durMs >= 4500, `整段动画走满约 5 秒（实测 ${Math.round(durMs)}ms）`);
+    check(switchSample && switchSample.strength >= 0.9, '档位切换发生在满速帧（>=0.9）');
     check(after.tierIndex === 2, '最终落到目标档位 tier 2');
     check(after.warp.active === false, '跃迁结束后 pass 关闭');
     check(shotTaken, '抓到峰值帧截图');

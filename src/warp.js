@@ -6,8 +6,10 @@
  *  1. 页内跃迁 —— 真实 3D 星场飞驰层（warp-field.js）：星点沿视线从远向近
  *     高速掠过相机，近大远小由透视天然给出，每颗星拖成长轨（近长远短）。
  *     该层叠加在当前 3D 场景之上，被既有 bloom 一起处理，读作「从当前位置
- *     冲进星海」。时长默认 5 秒，强度包络 0→1→0，峰值帧执行真实档位/相机
- *     切换，用户只看到穿越后清晰落定，看不到跳变。
+ *     冲进星海」。时长默认 5 秒，且**整 5 秒都是动画**：加速(0~18%) →
+ *     满速飞驰(18~72%) → 减速落定(72~100%)，没有任何「动画放完干等时间到」
+ *     的空档。真实档位/相机切换在满速段结束那一帧执行，用户只看到穿越后
+ *     继续减速、清晰落定，看不到跳变。
  *
  *  2. 跨页跃迁 —— 层级跳转走 location.href 整页刷新，WebGL 无法跨页延续：
  *     · 出场：调用当前页的 3D 星场做一次短脉冲加速（pulse），即「从当前位置
@@ -32,6 +34,17 @@ const REDUCED = () =>
 // ---------------------------------------------------------------------------
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const smooth = (x) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
+
+// 5 秒完整动画弧线：起步加速 → 满速飞驰巡航 → 减速落定。
+// 关键：中段有一段满速平台（不是一到峰值就立刻回落），让 5 秒全程都在动，
+// 而不是「1 秒放完效果 + 4 秒静止等待」。
+const ACCEL_END = 0.18;   // 0 ~ 0.9s   加速
+const CRUISE_END = 0.72;  // 0.9 ~ 3.6s 满速飞驰（峰值切档点）
+function envelope(t) {
+  if (t < ACCEL_END) return smooth(t / ACCEL_END);
+  if (t < CRUISE_END) return 1;
+  return smooth((1 - clamp01(t)) / (1 - CRUISE_END));
+}
 
 // 模块级持有当前控制器，供跨页出场调用 pulse()（当前场景加速冲出去）。
 let activeWarp = null;
@@ -58,7 +71,7 @@ export function createWarp(scene, camera) {
   function start(opts = {}) {
     const d = Math.max(0.2, Number(opts.duration) || 5);
     S.duration = d;
-    S.peakAt = clamp01(opts.peakAt ?? 0.5);
+    S.peakAt = clamp01(opts.peakAt ?? CRUISE_END);
     S.intensity = clamp01(opts.intensity ?? 1);
     S.onPeak = opts.onPeak ?? null;
     S.onDone = opts.onDone ?? null;
@@ -89,13 +102,12 @@ export function createWarp(scene, camera) {
     S.t += Math.max(0, Math.min(dtSec, 0.1)) / S.duration;
     const t = S.t;
 
-    // 包络：加速段 0→1，减速段 1→0，smoothstep 让加减速平滑。
-    const strength = t < S.peakAt
-      ? smooth(t / S.peakAt)
-      : smooth((1 - t) / (1 - S.peakAt));
+    // 三段式包络：整段 5 秒都在动，中段满速巡航，末段才减速落定。
+    const strength = envelope(t);
     field.update(strength * S.intensity, dtSec, camera);
 
-    // 峰值那一帧执行真实切换：强度=1，画面最模糊，跳变不可见。
+    // 满速段结束那一帧执行真实切换：强度=1、飞得最快，跳变完全不可见；
+    // 切换后还有一段减速飞驰作为「落定」，不是切完就干等。
     if (!S.peaked && t >= S.peakAt) {
       S.peaked = true;
       try { S.onPeak?.(); } catch (err) { console.error('[warp] onPeak', err); }
@@ -125,11 +137,7 @@ export function createWarp(scene, camera) {
 
   activeWarp = { pulse };
 
-  const strengthNow = () => (S.active
-    ? +(S.t < S.peakAt
-      ? smooth(S.t / S.peakAt)
-      : smooth((1 - S.t) / (1 - S.peakAt))).toFixed(3)
-    : 0);
+  const strengthNow = () => (S.active ? +envelope(S.t).toFixed(3) : 0);
 
   return {
     field,
@@ -151,8 +159,10 @@ export function createWarp(scene, camera) {
 //
 // 时序：
 //   旧页 navigateWithWarp → 当前 3D 星场短促加速 pulse(600ms) → 导航
-//   → 新页 HTML 一到，warp-boot.js 同步铺「同款 canvas 透视星场」盖住加载期
-//   → main.js 首帧后 warpArrive() 减速淡出(560ms)。
+//   → 新页 HTML 一到，warp-boot.js 同步铺「同款 canvas 透视星场」按 5 秒
+//     时间线完整播放（加速→满速→减速→淡出），盖住加载期；
+//   → main.js 首帧后 warpArrive() 只是「允许落定」的开关，不再靠 setTimeout
+//     干等时间到，动画本身走完 5 秒即自然结束。
 const FLAG = 'astroWarpIn';
 const OUT_MS = 600;
 

@@ -79,7 +79,8 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     check(out.flag === '1', 'sessionStorage 入场标记已设置');
 
     // 高频轮询新页 canvas 星场：JS bundle 加载阶段就该看到 #astroWarpField
-    let fieldSeen = false; let fieldAtMs = 0; let fieldReady = '';
+    let fieldSeen = false; let fieldAtMs = 0; let fieldReady = ''; let goneAtMs = 0;
+    const envSamples = [];
     const t0 = Date.now();
     for (let i = 0; i < 160; i++) {
       await sleep(70);
@@ -89,6 +90,8 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
           url: location.pathname,
           field: !!document.getElementById('astroWarpField'),
           ready: document.readyState,
+          p: window.__warpBoot ? window.__warpBoot.progress : null,
+          env: window.__warpBoot ? window.__warpBoot.env : null,
         })`);
       } catch { continue; }  // 导航瞬间执行上下文销毁，跳过
       const d = JSON.parse(s);
@@ -98,10 +101,20 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
         const shot = await c.send('Page.captureScreenshot', { format: 'png' });
         writeFileSync('.tmp/warp-tunnel.png', Buffer.from(shot.data, 'base64'));
       }
-      if (d.url.includes('galaxy') && fieldSeen && !d.field) break;
+      if (d.field && d.p !== null) envSamples.push({ p: d.p, env: d.env });
+      if (d.url.includes('galaxy') && fieldSeen && !d.field) { goneAtMs = Date.now() - t0; break; }
     }
     check(fieldSeen, '新页同步引导脚本插入了 canvas 透视星场（不等 JS bundle）');
     check(fieldSeen && fieldReady !== 'complete', `canvas 星场在 JS 加载完成前出现（readyState=${fieldReady}，早于首帧）`);
+    // 5 秒必须全是动画：起步加速 → 中段满速平台 → 末段减速淡出，无静止等待。
+    const early = envSamples.find((x) => x.p > 0.03 && x.p < 0.16);
+    const cruise = envSamples.filter((x) => x.p >= 0.25 && x.p <= 0.65);
+    const late = envSamples.find((x) => x.p > 0.82 && x.p < 0.98);
+    check(early && early.env < 0.8, `起步是加速段（env=${early ? early.env.toFixed(2) : 'n/a'}）`);
+    check(cruise.length >= 3 && cruise.every((x) => x.env === 1), `中段满速平台持续飞驰（${cruise.length} 次采样 env=1）`);
+    check(late && late.env < 0.8, `末段是减速淡出段（env=${late ? late.env.toFixed(2) : 'n/a'}）`);
+    console.log(`  canvas 星场存活 ${goneAtMs - fieldAtMs}ms（动画时长约 5 秒）`);
+    check(goneAtMs - fieldAtMs >= 3500 && goneAtMs - fieldAtMs <= 6000, 'canvas 星场按 5 秒动画弧线自然收尾（非到点干等）');
 
     // 最终：canvas 移除、无残留
     await sleep(1200);
