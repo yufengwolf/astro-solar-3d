@@ -3,16 +3,17 @@
  *
  * 两块能力，视觉语言一致（都是从画面中心向外飞驰的星光）：
  *
- *  1. 页内跃迁 —— WebGL ShaderPass（径向 zoom blur），挂在 composer 末尾。
+ *  1. 页内跃迁 —— WebGL ShaderPass（星流拖尾），挂在 composer 末尾。
  *     时长默认 5 秒，强度包络 0→1→0，在「峰值那一帧」由调用方执行真实的
  *     档位/相机切换：此刻画面最模糊，跳变完全不可见，用户只看到穿越后清晰落定。
- *     shader 做了星空化处理：像素级噪声扰动打破纯径向的机械感，RGB 色散让
- *     白光拉成彩色光条，更接近真实星光曝光而非程序化的放射线。
+ *     shader 模拟星空跃迁：拖尾方向以径向为基底叠加涡旋噪声，每颗星的轨迹
+ *     方向略有不同，形成螺旋星流；拖尾用颗粒门控断成星点轨迹而非连续光线；
+ *     RGB 色散让白光拉成彩色星轨，更接近真实星空飞掠。
  *
  *  2. 跨页跃迁 —— 纯 DOM/CSS 遮罩。层级跳转走 location.href 整页刷新，
- *     WebGL 动画无法跨页延续，所以用一层「星系整体移动」隧道：星云团块
- *     平移旋转 + 柔和不规则放射光条 + 中心辉光。用 sessionStorage 传
- *     「刚跃迁过来」的标记。
+ *     WebGL 动画无法跨页延续，所以用一层「星点流场」隧道：不规则星点从中心
+ *     向外飞掠 + 星云团块整体平移旋转，读作整个星空在穿越。用 sessionStorage
+ *     传「刚跃迁过来」的标记。
  *
  * 设计约束：
  *  - 非激活时 pass.enabled = false，零开销，不影响静态画面与性能。
@@ -48,39 +49,49 @@ export const WarpShader = {
     uniform vec2 uCenter;
     varying vec2 vUv;
 
+    // 伪随机：给每个像素一个稳定的杂点，用于颗粒门控。
+    float rnd(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
       if (uStrength < 0.002) { gl_FragColor = base; return; }
 
       vec2 dir = vUv - uCenter;
       float dist = length(dir);
-      vec2 nrm = dist > 0.0001 ? dir / dist : vec2(0.0);
+      float ang = atan(dir.y, dir.x);
 
-      // 噪声扰动：用像素位置做伪随机，给每个光条一个轻微的角度偏转，
-      // 打破纯径向的机械感——真实星光是散射的，不会每根都正对中心。
-      float n = fract(sin(dot(vUv * 13.0, vec2(127.1, 311.7))) * 43758.5453);
-      float ang = (n - 0.5) * uStrength * 0.55;
-      float ca = cos(ang), sa = sin(ang);
-      vec2 jdir = vec2(nrm.x * ca - nrm.y * sa, nrm.x * sa + nrm.y * ca);
+      // 涡旋星流场：以径向飞出为基底，叠加随角度与距离变化的旋转分量，
+      // 每颗星的飞出方向略有不同，形成螺旋星流，而非统一指向中心的机械放射线。
+      float eddy = sin(ang * 3.0 + dist * 20.0);
+      float flowAng = ang + uStrength * 0.85 * (0.55 + 0.45 * eddy);
+      vec2 nrm = vec2(cos(flowAng), sin(flowAng));
 
-      // 沿扰动方向回退采样：更靠中心的亮点被拉到外侧，形成星光从中心向外
-      // 飞驰的光条。关键：用「加法叠加」而非平均——平均会把稀疏亮点稀释到
-      // 看不见（一根亮线穿过采样点只有 1~2 个亮，平均后亮度剩 1/N）。
+      // 颗粒门控：用像素噪声把连续拖尾断成星点轨迹，
+      // 光线因此呈「一颗颗星飞掠」的颗粒感，而非一刀切的规整线条。
+      float grain = rnd(vUv * 21.0);
+
+      // 沿星流方向回退采样：更靠中心的亮点被拉到外侧，形成星轨。
+      // 关键：用「加法叠加」而非平均——平均会把稀疏亮点稀释到看不见
+      // （一根亮线穿过采样点只有 1~2 个亮，平均后亮度剩 1/N）。
       // 加法让每个亮点贡献一次拖尾，暗背景贡献≈0，不会整屏糊成灰雾。
       //
       // RGB 色散：三通道用不同拉伸量，白光被拉成「蓝端短、红端长」的彩色
-      // 光条，像镜头色差，比纯白线条更接近真实星空曝光。
+      // 星轨，像镜头色差，比纯白线条更接近真实星空曝光。
       vec3 streak = vec3(0.0);
-      const int N = 18;
+      const int N = 20;
       for (int i = 1; i < N; i++) {                  // i=0 是原位，由 base 保留
         float t = float(i) / float(N - 1);          // 0..1
-        float w = (1.0 - t) * 0.34;                  // 拖尾从近到远渐弱
+        // 颗粒门控：沿拖尾逐段开关，断成星点轨迹
+        float gate = smoothstep(0.32, 0.68, fract(grain + t * 0.61));
+        float w = (1.0 - t) * 0.34 * (0.30 + 0.70 * gate);
         float sr = 1.0 - uStrength * (0.66 + 0.12 * t) * t;  // 红端拉长
         float sg = 1.0 - uStrength * 0.62 * t;                // 绿居中
         float sb = 1.0 - uStrength * (0.58 - 0.12 * t) * t;  // 蓝端收短
-        streak.r += texture2D(tDiffuse, uCenter + jdir * dist * sr).r * w;
-        streak.g += texture2D(tDiffuse, uCenter + jdir * dist * sg).g * w;
-        streak.b += texture2D(tDiffuse, uCenter + jdir * dist * sb).b * w;
+        streak.r += texture2D(tDiffuse, uCenter + nrm * dist * sr).r * w;
+        streak.g += texture2D(tDiffuse, uCenter + nrm * dist * sg).g * w;
+        streak.b += texture2D(tDiffuse, uCenter + nrm * dist * sb).b * w;
       }
       vec3 outColor = base.rgb + streak * uStrength;
       gl_FragColor = vec4(outColor, base.a);

@@ -867,9 +867,10 @@ body.embed #bodyLabels { z-index: 9; }
 }
 
 /* ============================================================
-   星际跃迁：跨页层级跳转时的放射光条遮罩
-   出场 warp-out（拉长冲出）→ 导航 → 入场 warp-in（收回淡出）。
-   纯 CSS conic-gradient 放射线 + 中心辉光，零图片依赖。
+   星际跃迁：跨页层级跳转的星场飞掠遮罩
+   出场 warp-out（星点向外爆散）→ 导航 → 入场 warp-in（星点向内收回）。
+   纯 CSS radial-gradient 星点，零图片依赖，读作「星空本身在穿越」，
+   而非几何放射线条。
    ============================================================ */
 #astroWarpVeil {
   position: fixed; inset: 0; z-index: 100000;
@@ -877,13 +878,33 @@ body.embed #bodyLabels { z-index: 9; }
   display: grid; place-items: center;
   background: radial-gradient(circle at center, rgba(10,16,40,0.55) 0%, rgba(6,9,24,0.9) 70%);
 }
+/* 星点爆散层：一整片不规则星点，向外飞出时读作穿越星空 */
 #astroWarpVeil::before {
   content: ''; position: absolute; inset: -60%;
-  /* 放射状明暗条：从中心向外，转动时像穿过星光的隧道 */
-  background: repeating-conic-gradient(from 0deg at 50% 50%,
-    rgba(150,190,255,0) 0deg 1.1deg,
-    rgba(180,210,255,0.55) 1.1deg 1.5deg,
-    rgba(150,190,255,0) 1.5deg 3.4deg);
+  background:
+    radial-gradient(circle 1.1px at 8% 12%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 22% 6%, #dce8ff 0%, transparent 55%),
+    radial-gradient(circle 1.2px at 38% 16%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 55% 8%, #e8f0ff 0%, transparent 55%),
+    radial-gradient(circle 1.3px at 70% 14%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 86% 7%, #d6e4ff 0%, transparent 55%),
+    radial-gradient(circle 1.1px at 14% 28%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 30% 24%, #e2ecff 0%, transparent 55%),
+    radial-gradient(circle 1.2px at 47% 30%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 63% 26%, #dbe6ff 0%, transparent 55%),
+    radial-gradient(circle 1.3px at 80% 32%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 93% 25%, #e8f0ff 0%, transparent 55%),
+    radial-gradient(circle 1.1px at 11% 44%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 27% 48%, #dce8ff 0%, transparent 55%),
+    radial-gradient(circle 1.2px at 44% 42%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 60% 46%, #e2ecff 0%, transparent 55%),
+    radial-gradient(circle 1.3px at 76% 50%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 90% 44%, #d6e4ff 0%, transparent 55%),
+    radial-gradient(circle 1.1px at 17% 62%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 36% 66%, #e8f0ff 0%, transparent 55%),
+    radial-gradient(circle 1.2px at 54% 60%, #ffffff 0%, transparent 55%),
+    radial-gradient(circle 1px at 72% 64%, #dbe6ff 0%, transparent 55%),
+    radial-gradient(circle 1.3px at 88% 70%, #ffffff 0%, transparent 55%);
   transform: scale(0.15); opacity: 0;
   -webkit-mask-image: radial-gradient(circle at center, transparent 6%, #000 26%, #000 70%, transparent 92%);
   mask-image: radial-gradient(circle at center, transparent 6%, #000 26%, #000 70%, transparent 92%);
@@ -896,29 +917,29 @@ body.embed #bodyLabels { z-index: 9; }
 }
 #astroWarpVeil.warp-out { visibility: visible; }
 #astroWarpVeil.warp-out::before {
-  animation: warpRaysOut 560ms cubic-bezier(.5,0,.9,.4) forwards;
+  animation: starBurstOut 560ms cubic-bezier(.5,0,.9,.4) forwards;
 }
 #astroWarpVeil.warp-out::after {
   animation: warpCoreOut 560ms cubic-bezier(.5,0,.9,.4) forwards;
 }
 #astroWarpVeil.warp-in { visibility: visible; }
 #astroWarpVeil.warp-in::before {
-  animation: warpRaysIn 720ms cubic-bezier(.1,.6,.3,1) forwards;
+  animation: starBurstIn 720ms cubic-bezier(.1,.6,.3,1) forwards;
 }
 #astroWarpVeil.warp-in::after {
   animation: warpCoreIn 720ms cubic-bezier(.1,.6,.3,1) forwards;
 }
-@keyframes warpRaysOut {
+@keyframes starBurstOut {
   0%   { transform: scale(0.15) rotate(0deg);   opacity: 0; }
   18%  { opacity: 0.9; }
-  100% { transform: scale(3.2) rotate(48deg);   opacity: 1; }
+  100% { transform: scale(3.2) rotate(40deg);   opacity: 1; }
 }
 @keyframes warpCoreOut {
   0%   { transform: scale(0.2);  opacity: 0; }
   22%  { opacity: 1; }
   100% { transform: scale(6);    opacity: 0.15; }
 }
-@keyframes warpRaysIn {
+@keyframes starBurstIn {
   0%   { transform: scale(2.6) rotate(0deg);    opacity: 1; }
   100% { transform: scale(0.12) rotate(-40deg); opacity: 0; }
 }
@@ -930,11 +951,11 @@ body.embed #bodyLabels { z-index: 9; }
    星际跃迁 · 跨页持续隧道（warp-boot.js 随 HTML 同步插入）
    加载期间持续飞驰，掩盖几 MB JS bundle 的加载白屏；
    main.js 首帧后 warpArrive() 给它加 .warp-leave 淡出收回。
-   两层视觉叠加，避免机械放射感：
+   两层视觉叠加，读作「星空本身在穿越」，避免几何放射的程序感：
      · 星系整体移动 —— 多个星云团块作为一个整体平移+旋转，
        大尺度跳转时读作「整个星系在视野中滑过」，有空间纵深。
-     · 星光曝光直线 —— 双层不同转速的放射光条叠加，打破单一规整，
-       中心叠辉光，像镜头里的星光拉线。
+     · 星场持续外飞 —— 一整片不规则星点从中心向外持续飞掠，
+       像飞船穿过星空时星点扑面而来，而非规整的放射线条。
    ------------------------------------------------------------ */
 #astroWarpTunnel {
   position: fixed; inset: 0; z-index: 100001;
@@ -956,47 +977,78 @@ body.embed #bodyLabels { z-index: 9; }
   -webkit-mask-image: radial-gradient(circle at center, #000 0%, #000 60%, transparent 88%);
   mask-image: radial-gradient(circle at center, #000 0%, #000 60%, transparent 88%);
 }
-/* 星光曝光直线层：双层不同转速/密度的放射光条 + 中心辉光 */
+/* 星场持续外飞层：密集不规则星点 + 中心辉光，scale 外飞读作穿越星空 */
 #astroWarpTunnel::after {
   content: ''; position: absolute; inset: -80%;
   background:
     radial-gradient(circle at center, rgba(255,255,255,.55) 0%, rgba(190,220,255,.35) 10%, rgba(120,170,255,0) 42%),
-    repeating-conic-gradient(from 3deg at 50% 50%,
-      rgba(150,190,255,0) 0deg 1.3deg,
-      rgba(180,215,255,.42) 1.3deg 1.6deg,
-      rgba(150,190,255,0) 1.6deg 3.6deg),
-    repeating-conic-gradient(from -2deg at 50% 50%,
-      rgba(160,200,255,0) 0deg 2.2deg,
-      rgba(200,225,255,.26) 2.2deg 2.5deg,
-      rgba(160,200,255,0) 2.5deg 5.2deg);
+    /* 远层：小而密的星点 */
+    radial-gradient(circle 0.9px at 6% 10%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 15% 4%, #dce8ff 0%, transparent 60%),
+    radial-gradient(circle 1px at 24% 12%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 33% 7%, #e8f0ff 0%, transparent 60%),
+    radial-gradient(circle 0.9px at 42% 13%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 51% 5%, #dbe6ff 0%, transparent 60%),
+    radial-gradient(circle 1px at 60% 11%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 69% 8%, #e2ecff 0%, transparent 60%),
+    radial-gradient(circle 0.9px at 78% 14%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 87% 6%, #d6e4ff 0%, transparent 60%),
+    radial-gradient(circle 1px at 95% 12%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 9% 24%, #e8f0ff 0%, transparent 60%),
+    radial-gradient(circle 0.9px at 20% 20%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 31% 26%, #dce8ff 0%, transparent 60%),
+    radial-gradient(circle 1px at 44% 22%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 55% 28%, #e2ecff 0%, transparent 60%),
+    radial-gradient(circle 0.9px at 66% 23%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 77% 29%, #dbe6ff 0%, transparent 60%),
+    radial-gradient(circle 1px at 88% 25%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 0.8px at 96% 31%, #e8f0ff 0%, transparent 60%),
+    /* 中层：稍大的亮星点，制造纵深 */
+    radial-gradient(circle 1.6px at 12% 18%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.4px at 28% 34%, #dce8ff 0%, transparent 60%),
+    radial-gradient(circle 1.7px at 48% 16%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.5px at 64% 38%, #e8f0ff 0%, transparent 60%),
+    radial-gradient(circle 1.6px at 82% 20%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.4px at 18% 48%, #dbe6ff 0%, transparent 60%),
+    radial-gradient(circle 1.7px at 40% 56%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.5px at 72% 50%, #e2ecff 0%, transparent 60%),
+    radial-gradient(circle 1.6px at 90% 62%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.4px at 5% 60%, #dce8ff 0%, transparent 60%),
+    radial-gradient(circle 1.7px at 58% 66%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.5px at 88% 74%, #e8f0ff 0%, transparent 60%),
+    radial-gradient(circle 1.6px at 30% 78%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.4px at 70% 82%, #dbe6ff 0%, transparent 60%),
+    radial-gradient(circle 1.7px at 15% 88%, #ffffff 0%, transparent 60%),
+    radial-gradient(circle 1.5px at 50% 92%, #e2ecff 0%, transparent 60%);
   -webkit-mask-image: radial-gradient(circle at center, #000 0%, #000 66%, transparent 90%);
   mask-image: radial-gradient(circle at center, #000 0%, #000 66%, transparent 90%);
-  animation: streakSpin 5s linear infinite;
+  animation: starFly 5s linear infinite;
 }
 @keyframes galaxyDrift {
   0%   { transform: translate(-4%, -3%) rotate(-4deg) scale(1.0); }
   50%  { transform: translate(4%, 3%) rotate(5deg) scale(1.12); }
   100% { transform: translate(-4%, -3%) rotate(-4deg) scale(1.0); }
 }
-@keyframes streakSpin {
-  0%   { transform: scale(0.95) rotate(0deg); }
-  100% { transform: scale(1.4) rotate(34deg); }
+/* 星场外飞：从中心向外持续飞掠，星点扑面而来 */
+@keyframes starFly {
+  0%   { transform: scale(0.32) rotate(0deg); }
+  100% { transform: scale(1.7) rotate(26deg); }
 }
-/* 收尾：隧道整体淡出，星系团块收缩、放射光条向中心收回 */
+/* 收尾：隧道整体淡出，星系团块收缩、星场向中心收回 */
 #astroWarpTunnel.warp-leave { opacity: 0; }
 #astroWarpTunnel.warp-leave::before {
   animation: galaxyLeave 600ms cubic-bezier(.2,.7,.3,1) forwards;
 }
 #astroWarpTunnel.warp-leave::after {
-  animation: streakLeave 600ms cubic-bezier(.2,.7,.3,1) forwards;
+  animation: starLeave 600ms cubic-bezier(.2,.7,.3,1) forwards;
 }
 @keyframes galaxyLeave {
   0%   { transform: scale(1.12) rotate(0deg); opacity: 1; }
   100% { transform: scale(0.1) rotate(0deg); opacity: 0; }
 }
-@keyframes streakLeave {
-  0%   { transform: scale(1.3) rotate(0deg); opacity: 1; }
-  100% { transform: scale(0.1) rotate(-22deg); opacity: 0; }
+@keyframes starLeave {
+  0%   { transform: scale(1.7) rotate(0deg); opacity: 1; }
+  100% { transform: scale(0.08) rotate(-20deg); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   #astroWarpVeil, #astroWarpTunnel { display: none !important; }
