@@ -930,52 +930,73 @@ body.embed #bodyLabels { z-index: 9; }
    星际跃迁 · 跨页持续隧道（warp-boot.js 随 HTML 同步插入）
    加载期间持续飞驰，掩盖几 MB JS bundle 的加载白屏；
    main.js 首帧后 warpArrive() 给它加 .warp-leave 淡出收回。
+   两层视觉叠加，避免机械放射感：
+     · 星系整体移动 —— 多个星云团块作为一个整体平移+旋转，
+       大尺度跳转时读作「整个星系在视野中滑过」，有空间纵深。
+     · 星光曝光直线 —— 双层不同转速的放射光条叠加，打破单一规整，
+       中心叠辉光，像镜头里的星光拉线。
    ------------------------------------------------------------ */
 #astroWarpTunnel {
   position: fixed; inset: 0; z-index: 100001;
   pointer-events: none; overflow: hidden;
-  background: radial-gradient(circle at center, #0b1230 0%, #05070f 72%);
-  opacity: 1; transition: opacity 520ms ease;
+  background: radial-gradient(circle at center, #0b1230 0%, #05070f 75%);
+  opacity: 1; transition: opacity 600ms ease;
 }
+/* 星系整体移动层：多个星云团块（不同色相/大小/位置）整体平移旋转 */
 #astroWarpTunnel::before {
-  content: ''; position: absolute; inset: -80%;
-  background: repeating-conic-gradient(from 0deg at 50% 50%,
-    rgba(150,190,255,0) 0deg 1.05deg,
-    rgba(180,215,255,0.5) 1.05deg 1.45deg,
-    rgba(150,190,255,0) 1.45deg 3.2deg);
-  -webkit-mask-image: radial-gradient(circle at center, transparent 5%, #000 22%, #000 68%, transparent 90%);
-  mask-image: radial-gradient(circle at center, transparent 5%, #000 22%, #000 68%, transparent 90%);
-  animation: tunnelFly 1.1s linear infinite;
+  content: ''; position: absolute; inset: -45%;
+  background:
+    radial-gradient(circle at 22% 30%, rgba(120,150,255,.30) 0%, rgba(120,150,255,0) 18%),
+    radial-gradient(circle at 70% 24%, rgba(180,140,255,.24) 0%, rgba(180,140,255,0) 20%),
+    radial-gradient(circle at 46% 68%, rgba(140,200,255,.26) 0%, rgba(140,200,255,0) 17%),
+    radial-gradient(circle at 83% 60%, rgba(255,180,220,.20) 0%, rgba(255,180,220,0) 19%),
+    radial-gradient(circle at 28% 80%, rgba(160,170,255,.22) 0%, rgba(160,170,255,0) 16%);
+  filter: blur(7px);
+  animation: galaxyDrift 5s ease-in-out infinite;
+  -webkit-mask-image: radial-gradient(circle at center, #000 0%, #000 60%, transparent 88%);
+  mask-image: radial-gradient(circle at center, #000 0%, #000 60%, transparent 88%);
 }
+/* 星光曝光直线层：双层不同转速/密度的放射光条 + 中心辉光 */
 #astroWarpTunnel::after {
-  content: ''; position: absolute; left: 50%; top: 50%;
-  width: 24vmin; height: 24vmin; margin: -12vmin 0 0 -12vmin; border-radius: 50%;
-  background: radial-gradient(circle, #fff 0%, rgba(190,220,255,.8) 16%, rgba(120,170,255,0) 68%);
-  animation: tunnelCore 1.1s ease-in-out infinite;
+  content: ''; position: absolute; inset: -80%;
+  background:
+    radial-gradient(circle at center, rgba(255,255,255,.55) 0%, rgba(190,220,255,.35) 10%, rgba(120,170,255,0) 42%),
+    repeating-conic-gradient(from 3deg at 50% 50%,
+      rgba(150,190,255,0) 0deg 1.3deg,
+      rgba(180,215,255,.42) 1.3deg 1.6deg,
+      rgba(150,190,255,0) 1.6deg 3.6deg),
+    repeating-conic-gradient(from -2deg at 50% 50%,
+      rgba(160,200,255,0) 0deg 2.2deg,
+      rgba(200,225,255,.26) 2.2deg 2.5deg,
+      rgba(160,200,255,0) 2.5deg 5.2deg);
+  -webkit-mask-image: radial-gradient(circle at center, #000 0%, #000 66%, transparent 90%);
+  mask-image: radial-gradient(circle at center, #000 0%, #000 66%, transparent 90%);
+  animation: streakSpin 5s linear infinite;
 }
-@keyframes tunnelFly {
-  0%   { transform: scale(0.9) rotate(0deg); }
-  100% { transform: scale(1.35) rotate(26deg); }
+@keyframes galaxyDrift {
+  0%   { transform: translate(-4%, -3%) rotate(-4deg) scale(1.0); }
+  50%  { transform: translate(4%, 3%) rotate(5deg) scale(1.12); }
+  100% { transform: translate(-4%, -3%) rotate(-4deg) scale(1.0); }
 }
-@keyframes tunnelCore {
-  0%, 100% { transform: scale(0.7); opacity: .55; }
-  50%      { transform: scale(1.25); opacity: 1; }
+@keyframes streakSpin {
+  0%   { transform: scale(0.95) rotate(0deg); }
+  100% { transform: scale(1.4) rotate(34deg); }
 }
-/* 收尾：隧道整体淡出，同时放射线向中心收回、辉光收缩 */
+/* 收尾：隧道整体淡出，星系团块收缩、放射光条向中心收回 */
 #astroWarpTunnel.warp-leave { opacity: 0; }
 #astroWarpTunnel.warp-leave::before {
-  animation: tunnelLeave 540ms cubic-bezier(.2,.7,.3,1) forwards;
+  animation: galaxyLeave 600ms cubic-bezier(.2,.7,.3,1) forwards;
 }
 #astroWarpTunnel.warp-leave::after {
-  animation: tunnelCoreLeave 540ms cubic-bezier(.2,.7,.3,1) forwards;
+  animation: streakLeave 600ms cubic-bezier(.2,.7,.3,1) forwards;
 }
-@keyframes tunnelLeave {
-  0%   { transform: scale(1.2) rotate(0deg);   opacity: 1; }
-  100% { transform: scale(0.1) rotate(-34deg); opacity: 0; }
+@keyframes galaxyLeave {
+  0%   { transform: scale(1.12) rotate(0deg); opacity: 1; }
+  100% { transform: scale(0.1) rotate(0deg); opacity: 0; }
 }
-@keyframes tunnelCoreLeave {
-  0%   { transform: scale(1.1); opacity: .9; }
-  100% { transform: scale(0.1); opacity: 0; }
+@keyframes streakLeave {
+  0%   { transform: scale(1.3) rotate(0deg); opacity: 1; }
+  100% { transform: scale(0.1) rotate(-22deg); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   #astroWarpVeil, #astroWarpTunnel { display: none !important; }

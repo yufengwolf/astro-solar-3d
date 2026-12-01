@@ -13,8 +13,8 @@
  */
 (function () {
   var FLAG = 'astroWarpIn';
-  var MIN_MS = 900;   // 隧道最少显示时长：即使加载很快也让跃迁有完整观感
-  var MAX_MS = 8000;  // 兜底：最多 8 秒强制收尾，防止永久遮罩
+  var MIN_MS = 5000;  // 隧道最少显示时长：与页内跃迁 5s 对齐，保证跨页观感时长固定
+  var MAX_MS = 9000;  // 兜底：最多 9 秒强制收尾，防止永久遮罩
 
   function flagged() {
     try { return sessionStorage.getItem(FLAG) === '1'; } catch (e) { return false; }

@@ -26,6 +26,9 @@ has(warp, /onPeak/, '峰值回调机制（真实切换发生在画面最模糊�
 has(warp, /pass\.enabled = false/, '非激活时 pass 关闭（零开销）');
 has(warp, /prefers-reduced-motion/, '尊重 prefers-reduced-motion');
 has(warp, /sessionStorage/, '跨页用 sessionStorage 传递入场标记');
+has(warp, /duration: 5/, '页内跃迁默认时长 5 秒');
+has(warp, /fract\(sin\(dot\(vUv/, 'shader 有像素噪声扰动（打破纯径向机械感）');
+has(warp, /streak\.r \+=/, 'shader 有 RGB 色散（白光拉成彩色光条）');
 
 console.log('=== main.js 接线 ===');
 const main = read('src/main.js');
@@ -73,9 +76,11 @@ const css = read('src/style.css');
 has(css, /#astroWarpVeil/, '出场遮罩样式存在');
 has(css, /@keyframes warpRaysOut/, '出场放射光条关键帧');
 has(css, /#astroWarpTunnel/, '持续隧道样式存在');
-has(css, /@keyframes tunnelFly/, '隧道持续飞驰动画');
+has(css, /@keyframes galaxyDrift/, '星系整体移动关键帧（星云团块平移旋转）');
+has(css, /@keyframes streakSpin/, '星光曝光直线关键帧（双层不规则放射）');
 has(css, /#astroWarpTunnel\.warp-leave/, '隧道收尾淡出动画');
 has(css, /repeating-conic-gradient/, '放射线用 conic-gradient 实现（零图片依赖）');
+has(css, /radial-gradient\(circle at 22% 30%/, '星系移动层含多个星云团块');
 has(css, /prefers-reduced-motion: reduce/, '无障碍关闭遮罩动画');
 
 console.log(`\n=== 汇总：${bad === 0 ? '全部通过' : bad + ' 项失败'} ===`);

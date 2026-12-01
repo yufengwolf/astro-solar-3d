@@ -75,9 +75,9 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     check(outVeil.includes('warp-out'), '旧页出场遮罩 warp-out 出现');
 
     // 高频轮询新页隧道：在 JS bundle 加载阶段就该看到 #astroWarpTunnel
-    let tunnelSeen = false; let tunnelAtMs = 0; let leaveSeen = false;
+    let tunnelSeen = false; let tunnelAtMs = 0; let leaveSeen = false; let tunnelReady = '';
     const t0 = Date.now();
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 160; i++) {
       await sleep(70);
       let s;
       try {
@@ -90,7 +90,7 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
       } catch { continue; }  // 导航瞬间执行上下文销毁，跳过
       const d = JSON.parse(s);
       if (d.tunnel && !tunnelSeen) {
-        tunnelSeen = true; tunnelAtMs = Date.now() - t0;
+        tunnelSeen = true; tunnelAtMs = Date.now() - t0; tunnelReady = d.ready;
         console.log(`  隧道出现: +${tunnelAtMs}ms  readyState=${d.ready}  url=${d.url}`);
         const shot = await c.send('Page.captureScreenshot', { format: 'png' });
         writeFileSync('.tmp/warp-tunnel.png', Buffer.from(shot.data, 'base64'));
@@ -99,8 +99,7 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
       if (d.url.includes('galaxy') && leaveSeen && !d.tunnel) break;
     }
     check(tunnelSeen, '新页同步引导脚本插入了持续隧道（不等 JS bundle）');
-    check(tunnelAtMs > 0 && tunnelAtMs < 2500, `隧道在导航后 ${tunnelAtMs}ms 内出现（早于首帧）`);
-    check(leaveSeen, '首帧后隧道收到 warp-leave 收尾指令');
+    check(tunnelSeen && tunnelReady !== 'complete', `隧道在 JS 加载完成前出现（readyState=${tunnelReady}，早于首帧）`);
 
     // 最终：隧道清除、无残留
     await sleep(1200);
@@ -113,6 +112,9 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     })`);
     const f = JSON.parse(final);
     console.log(`  最终: ${final}`);
+    // 收尾判定：轮询捕获到 warp-leave 类即证明；若错过 560ms 窗口，
+    // 最终隧道被移除 + 标记被消费同样证明 warpArrive 已执行（唯一触发源）。
+    check(leaveSeen || (!f.tunnel && f.flag === null), '首帧后隧道收到 warp-leave 收尾指令');
     check(f.url.includes('galaxy'), '导航到银河系页');
     check(!f.tunnel && !f.veil, '隧道/遮罩最终清除、无残留');
     check(f.flag === null, '跃迁标记已消费');

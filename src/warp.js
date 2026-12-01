@@ -4,12 +4,15 @@
  * 两块能力，视觉语言一致（都是从画面中心向外飞驰的星光）：
  *
  *  1. 页内跃迁 —— WebGL ShaderPass（径向 zoom blur），挂在 composer 末尾。
- *     强度包络 0→1→0，在「峰值那一帧」由调用方执行真实的档位/相机切换：
- *     此刻画面最模糊，跳变完全不可见，用户只看到穿越后清晰落定。
+ *     时长默认 5 秒，强度包络 0→1→0，在「峰值那一帧」由调用方执行真实的
+ *     档位/相机切换：此刻画面最模糊，跳变完全不可见，用户只看到穿越后清晰落定。
+ *     shader 做了星空化处理：像素级噪声扰动打破纯径向的机械感，RGB 色散让
+ *     白光拉成彩色光条，更接近真实星光曝光而非程序化的放射线。
  *
  *  2. 跨页跃迁 —— 纯 DOM/CSS 遮罩。层级跳转走 location.href 整页刷新，
- *     WebGL 动画无法跨页延续，所以用一层放射光条遮罩：出场拉长→导航→
- *     入场收回。用 sessionStorage 传「刚跃迁过来」的标记。
+ *     WebGL 动画无法跨页延续，所以用一层「星系整体移动」隧道：星云团块
+ *     平移旋转 + 柔和不规则放射光条 + 中心辉光。用 sessionStorage 传
+ *     「刚跃迁过来」的标记。
  *
  * 设计约束：
  *  - 非激活时 pass.enabled = false，零开销，不影响静态画面与性能。
@@ -49,19 +52,35 @@ export const WarpShader = {
       vec4 base = texture2D(tDiffuse, vUv);
       if (uStrength < 0.002) { gl_FragColor = base; return; }
 
-      // 沿「当前像素 → 画面中心」方向回退采样：更靠中心的亮点被拉到外侧，
-      // 形成星光从中心向外飞驰的光条（经典 zoom blur / warp 效果）。
-      // 关键：用「加法叠加」而非平均——平均会把稀疏亮点稀释到看不见
-      // （一根亮线穿过 14 个采样点只有 1~2 个亮，平均后亮度剩 1/7）。
-      // 加法让每个亮点贡献一次拖尾，暗背景贡献≈0，不会整屏糊成灰雾。
       vec2 dir = vUv - uCenter;
+      float dist = length(dir);
+      vec2 nrm = dist > 0.0001 ? dir / dist : vec2(0.0);
+
+      // 噪声扰动：用像素位置做伪随机，给每个光条一个轻微的角度偏转，
+      // 打破纯径向的机械感——真实星光是散射的，不会每根都正对中心。
+      float n = fract(sin(dot(vUv * 13.0, vec2(127.1, 311.7))) * 43758.5453);
+      float ang = (n - 0.5) * uStrength * 0.55;
+      float ca = cos(ang), sa = sin(ang);
+      vec2 jdir = vec2(nrm.x * ca - nrm.y * sa, nrm.x * sa + nrm.y * ca);
+
+      // 沿扰动方向回退采样：更靠中心的亮点被拉到外侧，形成星光从中心向外
+      // 飞驰的光条。关键：用「加法叠加」而非平均——平均会把稀疏亮点稀释到
+      // 看不见（一根亮线穿过采样点只有 1~2 个亮，平均后亮度剩 1/N）。
+      // 加法让每个亮点贡献一次拖尾，暗背景贡献≈0，不会整屏糊成灰雾。
+      //
+      // RGB 色散：三通道用不同拉伸量，白光被拉成「蓝端短、红端长」的彩色
+      // 光条，像镜头色差，比纯白线条更接近真实星空曝光。
       vec3 streak = vec3(0.0);
       const int N = 18;
       for (int i = 1; i < N; i++) {                  // i=0 是原位，由 base 保留
         float t = float(i) / float(N - 1);          // 0..1
         float w = (1.0 - t) * 0.34;                  // 拖尾从近到远渐弱
-        float scale = 1.0 - uStrength * 0.62 * t;   // 回退量随强度增大
-        streak += texture2D(tDiffuse, uCenter + dir * scale).rgb * w;
+        float sr = 1.0 - uStrength * (0.66 + 0.12 * t) * t;  // 红端拉长
+        float sg = 1.0 - uStrength * 0.62 * t;                // 绿居中
+        float sb = 1.0 - uStrength * (0.58 - 0.12 * t) * t;  // 蓝端收短
+        streak.r += texture2D(tDiffuse, uCenter + jdir * dist * sr).r * w;
+        streak.g += texture2D(tDiffuse, uCenter + jdir * dist * sg).g * w;
+        streak.b += texture2D(tDiffuse, uCenter + jdir * dist * sb).b * w;
       }
       vec3 outColor = base.rgb + streak * uStrength;
       gl_FragColor = vec4(outColor, base.a);
@@ -87,7 +106,7 @@ export function createWarp(composer) {
   const S = {
     active: false,
     t: 0,
-    duration: 1.6,
+    duration: 5,
     peakAt: 0.5,
     intensity: 1,
     peaked: false,
@@ -101,7 +120,7 @@ export function createWarp(composer) {
   };
 
   function start(opts = {}) {
-    const d = Math.max(0.2, Number(opts.duration) || 1.6);
+    const d = Math.max(0.2, Number(opts.duration) || 5);
     S.duration = d;
     S.peakAt = clamp01(opts.peakAt ?? 0.5);
     S.intensity = clamp01(opts.intensity ?? 1);

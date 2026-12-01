@@ -75,7 +75,7 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
       })();`);
 
     let shotTaken = false;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 100; i++) {
       await sleep(60);
       const s = JSON.parse(await evaluate(c, `JSON.stringify(window.__astro.state.warp)`));
       if (!shotTaken && s.strength > 0.75 && s.active) {
