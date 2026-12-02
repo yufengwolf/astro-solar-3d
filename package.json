@@ -54,7 +54,14 @@
     "check:warp:crosspage": "node scripts/check-warp-cross-page.mjs",
     "check:constellations": "node scripts/check-constellations.mjs",
     "check:constel-names": "node scripts/check-constellation-names-browser.mjs",
-    "gen:constellations": "node scripts/fetch-constellations.mjs"
+    "gen:constellations": "node scripts/fetch-constellations.mjs",
+    "build:unified": "vite build --config vite.unified.config.js",
+    "check:registry": "node scripts/check-registry.mjs",
+    "check:view-presets": "node scripts/check-view-presets.mjs",
+    "check:unified-browser": "node scripts/check-unified-browser.mjs",
+    "check:view-nav-browser": "node scripts/check-view-nav-browser.mjs",
+    "check:angular-lod": "node scripts/check-angular-lod.mjs",
+    "check:angular-lod-browser": "node scripts/check-angular-lod-browser.mjs"
   },
   "devDependencies": {
     "vite": "^4.5.0"

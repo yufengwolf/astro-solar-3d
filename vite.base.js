@@ -23,6 +23,8 @@ export const ENTRIES = {
   uranus: 'uranus.html',
   neptune: 'neptune.html',
   pluto: 'pluto.html',
+  // 阶段二：统一场景入口（单一场景/相机，连续缩放穿越层级）
+  unified: 'unified.html',
 };
 
 /**

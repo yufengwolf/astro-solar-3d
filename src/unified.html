@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>统一宇宙 · 连续缩放</title>
+    <link rel="stylesheet" href="./style.css">
+    <script src="./warp-boot.js"></script>
+    <style>
+        #unified-hud {
+            position: fixed;
+            left: 12px;
+            bottom: 12px;
+            z-index: 10;
+            font-family: system-ui, sans-serif;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.7);
+            background: rgba(0, 0, 0, 0.35);
+            padding: 8px 12px;
+            border-radius: 6px;
+            pointer-events: none;
+            max-width: 320px;
+        }
+        #unified-hud strong { color: rgba(255, 255, 255, 0.95); }
+    </style>
+</head>
+<body>
+    <div id="unified-hud">
+        <strong>统一场景</strong> · 单一场景 / 单一相机 · 滚轮连续缩放穿越层级
+    </div>
+    <script type="module" src="./entries/unified.js"></script>
+</body>
+</html>
