@@ -102,6 +102,7 @@ export function createWarp(scene, camera, controls) {
     flyFrom: null,         // 飞行起点 { pos, target }（世界坐标）
     flyTo: null,           // 飞行终点 { pos, target }（世界坐标）
     flyResolve: null,      // 可选：每帧重算终点的函数，返回 { pos, target }
+    direction: 1,          // 跃迁方向：+1 下钻放大 / -1 向上回缩小
   };
 
   function start(opts = {}) {
@@ -110,6 +111,7 @@ export function createWarp(scene, camera, controls) {
     S.peakAt = clamp01(opts.peakAt ?? CRUISE_END);
     S.intensity = clamp01(opts.intensity ?? 1);
     S.mode = 'warp';
+    S.direction = opts.direction ?? 1;
     S.onPeak = opts.onPeak ?? null;
     S.onDone = opts.onDone ?? null;
     S.t = 0;
@@ -123,7 +125,7 @@ export function createWarp(scene, camera, controls) {
       return;
     }
     S.active = true;
-    field.update(0.0001, 1 / 60, camera);
+    field.update(0.0001, 1 / 60, camera, S.direction);
   }
 
   function abort() {
@@ -142,7 +144,7 @@ export function createWarp(scene, camera, controls) {
     // 页内三段式落定；跨页出场/飞行加速后满速保持到末帧（冲出去不减速）。
     const strength =
       S.mode === 'exit' || S.mode === 'fly' ? exitEnvelope(t) : envelope(t);
-    field.update(strength * S.intensity, dtSec, camera);
+    field.update(strength * S.intensity, dtSec, camera, S.direction);
 
     // 飞行过渡：相机沿单调进度曲线从起点位姿真实飞向终点位姿，t=1 恰好抵达。
     // 飞行期间由 warp 临时接管相机（main.js 跳过 controls.update()），
@@ -183,18 +185,19 @@ export function createWarp(scene, camera, controls) {
    * 这是跨页跃迁唯一的一段动画——不再有入场的第二段。
    * 返回是否成功启动（已在跃迁中则拒绝，避免叠加）。
    */
-  function pulse(seconds = 5, onDone = null) {
+  function pulse(seconds = 5, onDone = null, direction = 1) {
     if (REDUCED()) { try { onDone?.(); } catch { /* ignore */ } return false; }
     if (S.active) return false;   // 不打断正在进行的页内跃迁
     S.active = true;
     S.t = 0;
     S.mode = 'exit';
+    S.direction = direction;
     S.duration = Math.max(0.2, seconds);
     S.peakAt = 2;              // 出场不切档
     S.intensity = 1;
     S.onPeak = null;
     S.onDone = onDone ?? (() => field.hide());
-    field.update(0.0001, 1 / 60, camera);
+    field.update(0.0001, 1 / 60, camera, S.direction);
     return true;
   }
 
@@ -225,6 +228,7 @@ export function createWarp(scene, camera, controls) {
       target: (opts.to.target ?? opts.to.pos).clone(),
     };
     S.flyResolve = opts.resolve ?? null;
+    S.direction = opts.direction ?? 1;
     S.active = true;
     S.t = 0;
     S.mode = 'fly';
@@ -233,7 +237,7 @@ export function createWarp(scene, camera, controls) {
     S.intensity = 1;
     S.onPeak = null;
     S.onDone = opts.onDone ?? (() => field.hide());
-    field.update(0.0001, 1 / 60, camera);
+    field.update(0.0001, 1 / 60, camera, S.direction);
     return true;
   }
 
@@ -255,7 +259,7 @@ export function createWarp(scene, camera, controls) {
     get flying() { return S.active && S.mode === 'fly'; },
     get strength() { return strengthNow(); },
     get state() {
-      return { active: S.active, strength: strengthNow(), t: +S.t.toFixed(3) };
+      return { active: S.active, strength: strengthNow(), t: +S.t.toFixed(3), direction: S.direction };
     },
   };
 }
@@ -298,8 +302,9 @@ function prewarm(url) {
  *
  * @param {string} url 目标页地址
  * @param {object} [flyTo] 可选飞行终点 { to, resolve, seconds }
+ * @param {number} [direction] 跃迁方向：+1 下钻放大（默认）/ -1 向上回缩小
  */
-export function navigateWithWarp(url, flyTo) {
+export function navigateWithWarp(url, flyTo, direction = 1) {
   if (!url) return;
   if (REDUCED()) { location.href = url; return; }
   try { sessionStorage.setItem(FLAG, '1'); } catch { /* 隐私模式下忽略 */ }
@@ -313,9 +318,10 @@ export function navigateWithWarp(url, flyTo) {
   // 星场未就绪/已在跃迁中也要能导航：退化为立即跳转。
   try {
     // 有飞行终点走 flyTo（相机真实飞行），否则走 pulse（仅星场飞驰）。
+    // direction 贯穿：下钻 +1 放大，向上回 -1 缩小。
     const started = flyTo
-      ? activeWarp?.flyTo?.({ ...flyTo, onDone: go })
-      : activeWarp?.pulse(OUT_MS / 1000, go);
+      ? activeWarp?.flyTo?.({ ...flyTo, onDone: go, direction })
+      : activeWarp?.pulse(OUT_MS / 1000, go, direction);
     if (!started) go();
   } catch { go(); }
 }

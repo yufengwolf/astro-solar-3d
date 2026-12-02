@@ -23,7 +23,7 @@ has(warp, /export function createWarp/, '导出 createWarp 页内跃迁控制器
 has(warp, /export function navigateWithWarp/, '导出 navigateWithWarp 跨页出场');
 has(warp, /export function warpArrive/, '导出 warpArrive 首帧收尾');
 has(warp, /import \{ createWarpField \} from '\.\/warp-field\.js'/, '接入真实 3D 星场飞驰层');
-has(warp, /activeWarp\?\.pulse\(OUT_MS \/ 1000, go\)/, '跨页出场调用当前 3D 星场完整飞驰并在末帧导航');
+has(warp, /activeWarp\?\.pulse\(OUT_MS \/ 1000, go, direction\)/, '跨页出场调用当前 3D 星场完整飞驰并在末帧导航（带方向）');
 has(warp, /onPeak/, '峰值回调机制（真实切换发生在画面最模糊帧）');
 has(warp, /prefers-reduced-motion/, '尊重 prefers-reduced-motion');
 has(warp, /sessionStorage/, '跨页用 sessionStorage 传递入场标记');
@@ -52,9 +52,9 @@ has(main, /const warp = createWarp\(scene, camera, controls\)/, '用 scene/camer
 has(main, /warp\.update\(dtSec\)/, '动画循环驱动跃迁包络');
 has(main, /warpArrive\(\)/, '首帧渲染后收尾 canvas 星场');
 has(main, /function warpToTier/, '一键跃迁到目标档位');
-has(main, /warp\.start\(\{[^}]*onPeak: land/, 'selectBody 定位在峰值帧执行');
+ok(!/onPeak: land/.test(main), 'selectBody 点击天体定位不播跃迁动画（直接定位，仅进入下一层才跃迁）');
 const warpStarts = main.match(/warp\.start\(\{[^}]*\}\)/g) || [];
-ok(warpStarts.length >= 2 && warpStarts.every((s) => /duration: 5/.test(s)), `${warpStarts.length} 处 warp.start 都显式走 5 秒（不再被短时长覆盖）`);
+ok(warpStarts.length >= 1 && warpStarts.every((s) => /duration: 5/.test(s)), `${warpStarts.length} 处 warp.start 都显式走 5 秒（不再被短时长覆盖）`);
 has(main, /warp\.active\) return/, '跃迁中吞掉重复滚轮');
 has(main, /warp: warp\.state/, 'debug 暴露 warp 状态');
 has(main, /warpTo: \(i\) => warpToTier\(i\)/, 'debug 暴露跃迁测试钩子');
@@ -74,8 +74,8 @@ has(warp, /controls\.target\.lerpVectors\(S\.flyFrom\.target, S\.flyTo\.target, 
 has(warp, /camera\.lookAt\(controls\.target\)/, '飞行期间相机始终看向移动中的目标');
 has(warp, /get flying\(\) \{ return S\.active && S\.mode === 'fly'; \}/, '暴露 flying 标志供 main.js 让路');
 has(warp, /activeWarp = \{ pulse, flyTo \}/, '跨页出口同时暴露 pulse 与 flyTo');
-has(warp, /export function navigateWithWarp\(url, flyTo\)/, 'navigateWithWarp 接受飞行终点参数');
-has(warp, /activeWarp\?\.flyTo\?\.\(\{ \.\.\.flyTo, onDone: go \}\)/, '有飞行终点时走 flyTo，否则走 pulse');
+has(warp, /export function navigateWithWarp\(url, flyTo/, 'navigateWithWarp 接受飞行终点参数');
+has(warp, /activeWarp\?\.flyTo\?\.\(\{ \.\.\.flyTo, onDone: go, direction \}\)/, '有飞行终点时走 flyTo（带方向），否则走 pulse');
 has(main, /function flyTargetFor\(def, id\)/, 'main.js 计算飞行终点位姿（天体世界坐标 + 相机偏移）');
 has(main, /obj\.getWorldPosition\(wp\)/, '飞行终点取目标天体真实世界坐标');
 has(main, /dir\.normalize\(\)\.multiplyScalar\(followDistance\(def\)\)/, '飞行终点偏移复用 followDistance 取景公式');
@@ -86,10 +86,25 @@ has(main, /if \(follow && !warp\.flying\) updateFollow\(dtSec\)/, '飞行期间�
 has(main, /if \(flying && !warp\.flying\)/, '飞行期间让路 flying lerp');
 has(main, /if \(warp\.flying\) \{/, '飞行期间让路 controls.update 与天球分支');
 
+console.log('=== 跃迁方向区分（下钻放大 / 向上回缩小）===');
+has(field, /function update\(strength, dtSec, cam, dir = 1\)/, '星场 update 接受方向参数 dir');
+has(field, /const speed = \(55 \+ 340 \* strength\) \* Math\.min\(dtSec, 0\.05\) \* dir/, '飞行速度乘 dir：方向决定星点冲近或退远');
+has(field, /if \(z < -FAR\) \{/, '向上回：星点越过远端回收到近端（缩小感）');
+has(field, /writeStar\(i, dir > 0 \? tail : -tail\)/, '拖尾方向随 dir 翻转');
+has(warp, /direction: 1,/, '状态含跃迁方向 direction');
+has(warp, /function pulse\(seconds = 5, onDone = null, direction = 1\)/, 'pulse 接受方向参数');
+has(warp, /S\.direction = opts\.direction \?\? 1/, 'start/flyTo 设置方向');
+has(warp, /export function navigateWithWarp\(url, flyTo, direction = 1\)/, 'navigateWithWarp 接受方向参数');
+has(main, /navigateWithWarp\(zoomOutUrl, null, -1\)/, '向上回（zoomOutUrl）传 direction=-1 缩小');
+
 console.log('=== nav.js 接线 ===');
 const nav = read('src/nav.js');
 has(nav, /import \{ navigateWithWarp \} from '\.\/warp\.js'/, '导入跨页跃迁');
 has(nav, /a\[data-warp\]/, '层级 <a> 点击统一拦截');
+has(nav, /navigateWithWarp\(a\.href, null, dir\)/, '通用拦截按层级链判断方向（上/下）');
+has(nav, /navigateWithWarp\(href\(up\), null, -1\)/, '向上回传 direction=-1 缩小');
+has(nav, /navigateWithWarp\(href\(c\), null, 1\)/, '向下钻传 direction=1 放大');
+has(nav, /navigateWithWarp\(href\(kids\[0\]\), null, 1\)/, '单子向下钻传 direction=1');
 const dataWarp = (nav.match(/dataset\.warp = '1'/g) || []).length;
 ok(dataWarp >= 4, `${dataWarp} 类层级链接标记 data-warp`);
 ok(!/location\.href = href\(/.test(nav), '层级按钮不再直接 location.href');

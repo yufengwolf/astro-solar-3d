@@ -1835,9 +1835,9 @@ export function start(system) {
         focusOn(def, obj);
       }
     };
-    // 深链即时到位（opts.warp=false）或已在跃迁中：直接定位，不叠加动画。
-    if (opts.warp === false || warp.active) { land(); return; }
-    warp.start({ duration: 5, onPeak: land });
+    // 点击天体只是定位、并未真正进入下一层，不播跃迁动画：直接定位。
+    // 只有进入下一层（navigateWithWarp）才走跃迁 / 飞行过渡。
+    land();
   }
 
   // 构建左侧天体快捷菜单：列出当前系统所有天体，点击即切到对应视角
@@ -3036,12 +3036,12 @@ export function start(system) {
       } else if (e.deltaY > 0 && d >= controls.maxDistance * 0.985) {
         // 往外滚到本档最外边界才切回上一档，沿用既有 zoomOutTo「到顶即退出」约定。
         if (currentTier > 0) warpToTier(currentTier - 1);
-        else if (zoomOutUrl) navigateWithWarp(zoomOutUrl);
+        else if (zoomOutUrl) navigateWithWarp(zoomOutUrl, null, -1);
       }
       return;
     }
     if (zoomOutUrl && d >= controls.maxDistance * 0.985 && e.deltaY > 0) {
-      navigateWithWarp(zoomOutUrl);
+      navigateWithWarp(zoomOutUrl, null, -1);
     }
   }, { passive: true });
 

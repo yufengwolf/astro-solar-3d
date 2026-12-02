@@ -18,7 +18,18 @@ document.addEventListener('click', (e) => {
   const a = e.target?.closest?.('a[data-warp]');
   if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  navigateWithWarp(a.href);
+  // 方向区分：目标在当前层级链的上游（祖先）→ 向上回，星场缩小感；否则下钻，放大感。
+  let dir = 1;
+  const curId = resolveCurrentId();
+  if (curId) {
+    const raw = a.getAttribute('href') || '';
+    const file = raw.split('?')[0].split('/').pop() || 'index.html';
+    const tgtId = resolveCurrentId('', '/' + (file.includes('.') ? file : file + '.html'));
+    if (tgtId && tgtId !== curId) {
+      dir = chainOf(curId).some((n) => n.id === tgtId) ? -1 : 1;
+    }
+  }
+  navigateWithWarp(a.href, null, dir);
 });
 import {
   ROOT_ID, byId, label, href, levelName, detailName, resolveCurrentId,
@@ -179,19 +190,19 @@ export function mountUniverseNav(opts = {}) {
   const focusChild = currentId ? focusChildOf(currentId) : byId(ROOT_ID);
 
   const upBtn = iconButton('↑', t('navUp'), up ? label(up) : t('navAtRoot'));
-  if (up) upBtn.onclick = () => { navigateWithWarp(href(up)); };
+  if (up) upBtn.onclick = () => { navigateWithWarp(href(up), null, -1); };
   else { upBtn.disabled = true; upBtn.classList.add('disabled'); }
   actions.appendChild(upBtn);
 
   const downBtn = iconButton('↓', t('navDown'), focusChild ? label(focusChild) : t('navNoChild'));
   let dd = null;
   if (kids.length > 1) {
-    dd = childDropdown(kids, downBtn, (c) => { navigateWithWarp(href(c)); });
+    dd = childDropdown(kids, downBtn, (c) => { navigateWithWarp(href(c), null, 1); });
     downBtn.onclick = dd.toggle;
     actions.appendChild(downBtn);
     actions.appendChild(dd.box);
   } else if (kids.length === 1) {
-    downBtn.onclick = () => { navigateWithWarp(href(kids[0])); };
+    downBtn.onclick = () => { navigateWithWarp(href(kids[0]), null, 1); };
     actions.appendChild(downBtn);
   } else {
     downBtn.disabled = true;

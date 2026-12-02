@@ -2,9 +2,11 @@
  * 星际跃迁 · 真实 3D 星场飞驰层。
  *
  * 设计目标：跃迁不是叠一层 CSS 假场景，而是「当前这片星空本身加速冲过来」。
- * 做法：在相机本地空间里放一组星点，沿视线方向（-Z 为前）从远向近高速掠过；
+ * 做法：在相机本地空间里放一组星点，沿视线方向（-Z 为前）飞行；
  * 近大远小由透视投影天然给出，每颗星用一条线段从「当前位置」拖到「来向」，
  * 于是近处的星拉成长轨、远处的星还是点——像飞船穿过真实星海。
+ * 飞行方向由 dir 区分：+1 下钻放大（星点从远向近冲，扑面感），
+ * -1 向上回缩小（星点从近向远退，拉远感），上下级跃迁据此区分。
  *
  * 该层叠加在当前 3D 场景之上（AdditiveBlending），非跃迁时完全隐藏、零开销。
  * 坐标全部在相机本地系，因此无论当前在哪个档位/视角，都是「从当前位置往前冲」。
@@ -75,27 +77,40 @@ export function createWarpField(scene, camera) {
     positions[i * 6 + 3] = x; positions[i * 6 + 4] = y; positions[i * 6 + 5] = z - tailLen; // 尾（更远）
   }
 
-  /** 每帧由 warp 控制器调用。strength 0..1，dtSec 帧时长。 */
-  function update(strength, dtSec, cam) {
+  /**
+   * 每帧由 warp 控制器调用。strength 0..1，dtSec 帧时长。
+   * dir：跃迁方向。+1 下钻放大（星点从远向近冲，扑面感）；
+   *      -1 向上回缩小（星点从近向远退，拉远感）。上下级跃迁据此区分。
+   */
+  function update(strength, dtSec, cam, dir = 1) {
     if (strength < 0.002) { lines.visible = false; mat.opacity = 0; return; }
     lines.visible = true;
     mat.opacity = Math.min(1, strength * 1.15);
 
-    // 飞驰速度：强度越高越快，近处更快（扑面感）。
-    const speed = (55 + 340 * strength) * Math.min(dtSec, 0.05);
+    // 飞驰速度：强度越高越快。dir 决定星点朝相机冲（放大）还是向远处退（缩小）。
+    const speed = (55 + 340 * strength) * Math.min(dtSec, 0.05) * dir;
     for (let i = 0; i < N; i++) {
       let z = stars[i * 4 + 2] + speed;
-      if (z > -NEAR) {
-        // 越过近平面：回收到远端，并重新随机横向位置，星点持续从中心涌出
-        z -= (FAR - NEAR);
-        stars[i * 4] = (rng() * 2 - 1) * SPREAD;
-        stars[i * 4 + 1] = (rng() * 2 - 1) * SPREAD;
+      if (dir > 0) {
+        // 下钻：星点越过近平面，回收到远端，从中心涌出（冲过来）。
+        if (z > -NEAR) {
+          z -= (FAR - NEAR);
+          stars[i * 4] = (rng() * 2 - 1) * SPREAD;
+          stars[i * 4 + 1] = (rng() * 2 - 1) * SPREAD;
+        }
+      } else {
+        // 向上回：星点越过远端，回收到近端，从近处涌出向远退（拉远）。
+        if (z < -FAR) {
+          z += (FAR - NEAR);
+          stars[i * 4] = (rng() * 2 - 1) * SPREAD;
+          stars[i * 4 + 1] = (rng() * 2 - 1) * SPREAD;
+        }
       }
       stars[i * 4 + 2] = z;
       const d = -z;
-      // 近处拖尾长、远处短（1/d），再乘强度。上限防止近平面拖尾爆长。
+      // 拖尾长度随距离与强度变化。dir>0 尾在来向（远），dir<0 尾在来向（近）。
       const tail = Math.min(d * 0.5, (3 + 22 / Math.max(4, d)) * strength * 6);
-      writeStar(i, tail);
+      writeStar(i, dir > 0 ? tail : -tail);
     }
     geo.attributes.position.needsUpdate = true;
 
