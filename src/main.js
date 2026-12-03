@@ -1398,11 +1398,18 @@ export function start(system) {
         // 100 光年乃至 16 万光年外的天体，按「离焦点多远」裁掉它们正是
         // 「背景只剩孤零零一个点」的根因。3D 可见性仍由视锥判定收口。
         const pointOnly = node.def?.pointOnly === true;
-        // 层级页锚点（cosmos.js 的 navAnchor）是按真实坐标归一化的导航点，
-        // 不受距离窗口限制：可见性交给视锥，避免真实 dLy 落在窗口外被整批隐藏。
+        // 层级页锚点（cosmos.js 的 navAnchor）是按真实坐标归一化的导航点。
+        // 它们与结构背景层同尺度：只在全景档（视野覆盖结构跨度）显示，内档
+        // 整体隐藏——否则几亿光年外的导航球体在几光年视野里仍挂屏，正是
+        // 「星点穿视图 / 拉尼亚球体一直往下显示」的根因。无距离信息的天体
+        // （dLy 为空/0）同理随结构层收口；银河系/太阳系等本地页
+        // structCloudVisible 恒为 true，不受影响。被选中的天体仍始终显示。
         const navAnchor = node.def?.navAnchor === true;
-        show = sid === forceId || navAnchor || dLy == null || dLy === 0 ||
-          (dLy >= span * 0.005 && (pointOnly || dLy <= span * 1.5));
+        const structScoped = structCloudVisible(i);
+        show = sid === forceId
+          || (navAnchor && structScoped)
+          || ((dLy == null || dLy === 0) && structScoped)
+          || (dLy >= span * 0.005 && (pointOnly || dLy <= span * 1.5));
       }
       if (node.group) node.group.visible = show;
       const row = navRows.get(sid);
