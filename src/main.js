@@ -1388,9 +1388,20 @@ export function start(system) {
     const span = spanOverride ?? TIERS[i].spanLy;
     const visibleGroups = new Set();
     const forceId = selected?.id ?? null;
+    // 宇宙层级页（universe/supercluster/cluster/group/galaxy，有 galaxy.kind）
+    // 的所有天体——导航锚点、2MRS 真实成员、深空成员——全部在结构坐标空间
+    // （±17 单位）里排布，是「宇宙地图上的点」而非该尺度下的真实天体。内档
+    // （视野远小于结构跨度）时相机贴进几光年，这些球体会以巨大尺寸穿视图，
+    // 正是「拉尼亚球体一直往下显示」的根因。因此内档整体隐藏所有天体
+    // （除被选中的），只留通用星场背景。全景档则全部显示。
+    // 银河系/太阳系等本地页无 galaxy.kind，structScoped 恒为 true，行为不变。
+    const structScoped = structCloudVisible(i);
     for (const [sid, node] of byId) {
       let show;
-      {
+      if (!structScoped) {
+        // 宇宙层级页内档：只留被选中的天体，其余全部隐藏。
+        show = sid === forceId;
+      } else {
         const dLy = node.def?.dLy;
         // 下限取视野的 0.5%：比这更近的天体在该档里必然与太阳/彼此重合，
         // 显示出来只会误导（例如 10 万光年档列出 4 光年的比邻星）。
@@ -1398,17 +1409,9 @@ export function start(system) {
         // 100 光年乃至 16 万光年外的天体，按「离焦点多远」裁掉它们正是
         // 「背景只剩孤零零一个点」的根因。3D 可见性仍由视锥判定收口。
         const pointOnly = node.def?.pointOnly === true;
-        // 层级页锚点（cosmos.js 的 navAnchor）是按真实坐标归一化的导航点。
-        // 它们与结构背景层同尺度：只在全景档（视野覆盖结构跨度）显示，内档
-        // 整体隐藏——否则几亿光年外的导航球体在几光年视野里仍挂屏，正是
-        // 「星点穿视图 / 拉尼亚球体一直往下显示」的根因。无距离信息的天体
-        // （dLy 为空/0）同理随结构层收口；银河系/太阳系等本地页
-        // structCloudVisible 恒为 true，不受影响。被选中的天体仍始终显示。
-        const navAnchor = node.def?.navAnchor === true;
-        const structScoped = structCloudVisible(i);
         show = sid === forceId
-          || (navAnchor && structScoped)
-          || ((dLy == null || dLy === 0) && structScoped)
+          || dLy == null
+          || dLy === 0
           || (dLy >= span * 0.005 && (pointOnly || dLy <= span * 1.5));
       }
       if (node.group) node.group.visible = show;
@@ -1622,10 +1625,32 @@ export function start(system) {
     // 不再每帧强制全场景矩阵更新：下面每个 body 的 getWorldPosition 自带向上
     // 刷新其父链，composer.render() 渲染前也会统一更新一次。去掉这行可省掉每帧
     // 一次 O(全场景) 的矩阵重算（银河场有上千点），是真实 GPU 上的卡顿源。
+    //
+    // 宇宙层级页内档时所有天体整体隐藏（除选中/跟随）：导航锚点、2MRS 真实
+    // 成员、深空成员全部在结构坐标空间（±17 单位）里排布，是「宇宙地图上的
+    // 点」而非该尺度下的真实天体。内档相机贴进几光年视野时，这些球体会以巨大
+    // 尺寸穿视图——此前这里只做纯视锥判定，每帧覆盖掉 updateTierVisibility
+    // 的档位裁剪，且只门控 navAnchor/无距离天体，漏掉了有真实 dLy 的 2MRS
+    // 成员（tier1 时仍 18 个可见），正是「拉尼亚球体一直往下显示」的根因。
+    // 非层级页（银河系/太阳系，无 galaxy.kind）structScoped 恒为 true，
+    // 行为与纯视锥完全一致，不受影响。
+    const forceId = selected?.id ?? null;
+    const followId = follow?.id ?? null;
+    const structScoped = system.galaxy?.kind ? structCloudVisible(currentTier) : true;
     let count = 0;
     for (const [id, node] of byId) {
       node.group.getWorldPosition(_bodyWp);
-      const show = projectBody(_bodyWp).inFrame;
+      const inFrame = projectBody(_bodyWp).inFrame;
+      let show;
+      if (id === forceId || id === followId) {
+        // 选中/跟随的天体始终放行，只受视锥收口。
+        show = inFrame;
+      } else if (structScoped === false) {
+        // 宇宙层级页内档：所有天体整体隐藏，不进视锥判定。
+        show = false;
+      } else {
+        show = inFrame;
+      }
       node.group.visible = show;
       if (show) count++;
       // 跟随态左侧菜单保留全部条目：拖视角时菜单不闪，且随时能点去别的天体。
