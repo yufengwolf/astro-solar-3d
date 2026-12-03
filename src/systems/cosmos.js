@@ -126,6 +126,10 @@ function anchorDef(m, node, navGroup, pos, isFocus, navMode = false) {
   // 一颗「恒星亮点」——否则本星系群 / 上层结构的 cosmo 退化页（如
   // cosmos.html?node=milkyway）会冒出带「太阳系」标签的亮黄白点。
   // 降级为暗弱小锚点：保留可点击热区与信息卡，但去掉光晕、压低亮度与尺寸。
+  // 宇宙层级页的锚点是「宇宙地图上的导航标记」，不是该尺度下的真实天体。
+  // 带加法光晕 + 提亮材质会让每个标记在全景档发光成球体，22 个叠在拉尼亚
+  // 地图上就是用户看到的「拉尼亚球体」。全部降级为暗淡小点：无光晕、压低
+  // 亮度，身份靠标签与信息卡表达，无论全景还是放大都只是地图上的标记点。
   const isSys = m.kind === 'system';
 
   return {
@@ -134,13 +138,13 @@ function anchorDef(m, node, navGroup, pos, isFocus, navMode = false) {
     nameEn: m.en,
     navGroup: en ? ({ 下级层级: 'Child levels', 上级层级: 'Parent level', 同级层级: 'Sibling levels', 真实成员: 'Catalog members' }[navGroup] ?? navGroup) : navGroup,
     star: true,
-    noStarGlow: isSys,
+    noStarGlow: true,
     // fixedSize 必须给：applyScale() 对每个天体都会重算 def.size，
     // 没有 fixedSize 就按「无 realRadiusKm 的参考天体」兜成默认 6.4 场景单位，
     // 那会直接把每个星系画成横跨几百像素的大白球。size 同时给，供 createBody 用。
     fixedSize: v.fixedSize,
     size: isSys ? Math.min(v.size, 0.045) : v.size,
-    glowSize: isSys ? 0 : (isFocus ? v.glowSize * 1.15 : v.glowSize),
+    glowSize: 0,
     starBoost: v.starBoost,
     weight: v.weight,
     pickSize: 0.62,                  // 纯交互热区，不影响画面尺寸

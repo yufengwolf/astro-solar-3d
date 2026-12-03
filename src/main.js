@@ -1399,8 +1399,10 @@ export function start(system) {
     for (const [sid, node] of byId) {
       let show;
       if (!structScoped) {
-        // 宇宙层级页内档：只留被选中的天体，其余全部隐藏。
-        show = sid === forceId;
+        // 宇宙层级页内档：结构点云隐藏，但锚点天体是「宇宙地图上的导航标记」，
+        // 必须始终可见（暗淡小点），否则自由视角切到内档后视野里一个天体都没有。
+        // 被选中的天体同样放行。
+        show = sid === forceId || !!node.def?.navAnchor;
       } else {
         const dLy = node.def?.dLy;
         // 下限取视野的 0.5%：比这更近的天体在该档里必然与太阳/彼此重合，
@@ -1676,8 +1678,11 @@ export function start(system) {
         // 选中/跟随的天体始终放行，只受视锥收口。
         show = inFrame;
       } else if (structScoped === false) {
-        // 宇宙层级页内档：所有天体整体隐藏，不进视锥判定。
-        show = false;
+        // 宇宙层级页内档：结构**点云**隐藏，但**锚点天体**是「宇宙地图上的
+        // 导航标记」，必须始终可见（作为暗淡小点），否则放大后视野里一个天体
+        // 都没有，正是用户反馈的「放大后没有天体」。锚点已去光晕、压低亮度，
+        // 不会穿视图。只有结构点云（galaxyField/2MRS/深空云）才在内档隐藏。
+        show = !!node.def?.navAnchor ? inFrame : false;
       } else {
         show = inFrame;
       }
