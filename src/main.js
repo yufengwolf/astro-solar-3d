@@ -1453,6 +1453,29 @@ export function start(system) {
     return TIERS[tierIdx].spanLy >= structSpan * 0.5;
   }
 
+  // 基于**当前实际相机距离**判断结构层是否显示，供每帧的 updateBackdropVisibility
+  // 使用。为什么不能直接用 structCloudVisible(currentTier)：架构有两条缩放路径——
+  // 自由视角切档走 applyTier（currentTier 正确），但**跟随态连续缩放**走
+  // continuousZoom + flyFocusTo，不经过 applyTier，currentTier 永远停在切档前的
+  // 值，structCloudVisible 会恒返回 true，结构天体与结构点云一直按视锥挂屏，
+  // 正是「拉尼亚球体一直往下显示」的根因。
+  //
+  // 为什么用**场景单位**的相机距离、而不是 focusDistanceLy()：UNITS_PER_LY
+  // （1/3261.56）是本地/太阳系尺度的换算，给恒星半径用；宇宙层级页的结构是
+  // 归一化到 ±17 场景单位的，整个拉尼亚凯亚（真实数亿光年）被压进 34 个单位。
+  // 用本地换算把相机距离折算成"光年"再去比 TIERS[0].spanLy（真实宇宙跨度，
+  // 数亿光年），量级差好几个数量级，会恒为 false——连全景档都判成结构不可见。
+  //
+  // 数学等价性：makeTiers 里 spanLy 与 radiusKpc 都按 10^-i 缩放，所以
+  // structCloudVisible 的阈值「spanLy >= structSpan×0.5」（只放行 tier0）
+  // 等价于相机距离「dUnits >= tierCamDist(0)×0.5」。用场景单位比较，自由视角
+  // 切档与跟随态连续缩放都走同一套档位数学，飞行过渡中也按当前真实距离裁剪。
+  function structScopeActive() {
+    if (!system.galaxy?.kind || !TIERS) return true;
+    const dUnits = camera.position.distanceTo(controls.target);
+    return dUnits >= tierCamDist(0) * 0.5;
+  }
+
   function applyTier(i, opts = {}) {
     if (!TIERS) return;
     i = Math.max(0, Math.min(TIERS.length - 1, i));
@@ -1632,11 +1655,18 @@ export function start(system) {
     // 尺寸穿视图——此前这里只做纯视锥判定，每帧覆盖掉 updateTierVisibility
     // 的档位裁剪，且只门控 navAnchor/无距离天体，漏掉了有真实 dLy 的 2MRS
     // 成员（tier1 时仍 18 个可见），正是「拉尼亚球体一直往下显示」的根因。
+    //
+    // 更关键的是：结构是否可见必须用**当前实际视野跨度**（structScopeActive）
+    // 而非档位索引。架构有两条缩放路径——自由视角切档走 applyTier（currentTier
+    // 正确），但**跟随态连续缩放**走 continuousZoom + flyFocusTo，不经过
+    // applyTier，currentTier 永远停在切档前的值，structCloudVisible(currentTier)
+    // 会恒返回 true，结构天体与结构点云一直按视锥挂屏。改用实时跨度后，无论
+    // 走哪条路径、飞行过渡中，都能按当前真实视野正确裁剪。
     // 非层级页（银河系/太阳系，无 galaxy.kind）structScoped 恒为 true，
     // 行为与纯视锥完全一致，不受影响。
     const forceId = selected?.id ?? null;
     const followId = follow?.id ?? null;
-    const structScoped = system.galaxy?.kind ? structCloudVisible(currentTier) : true;
+    const structScoped = system.galaxy?.kind ? structScopeActive() : true;
     let count = 0;
     for (const [id, node] of byId) {
       node.group.getWorldPosition(_bodyWp);
@@ -1661,6 +1691,16 @@ export function start(system) {
       }
     }
     if (follow) for (const [, el] of navGroups) el.style.display = '';
+    // 结构点云可见性同步：跟随态连续缩放不经过 applyTier，结构点云
+    // （galaxyField / twoMrsCloud / deepClouds）的可见性此前只在 applyTier
+    // 里设置，跟随态下永不更新，内档仍整层挂屏。这里每帧按实时跨度同步，
+    // 与天体可见性基于同一判断，避免两层不同步。
+    if (system.galaxy?.kind) {
+      const showStruct = structScoped;
+      if (galaxyField) galaxyField.visible = showStruct;
+      if (twoMrsCloud) twoMrsCloud.visible = showStruct;
+      for (const c of deepClouds) c.visible = showStruct;
+    }
     backdropCount = count;
     return count;
   }
@@ -1754,40 +1794,49 @@ export function start(system) {
   // 观感上就是「视野被锁住」。
 
   function updateStarPortraits(dtSec) {
-    if (!starPortraits.size || !TIERS) return;
-    const dCamLy = focusDistanceLy();
-    const span = effectiveSpanLy(dCamLy, camera.fov);
-    _portraitCandidates.length = 0;
-    for (const [id, p] of starPortraits) {
-      if (!p.node.group.visible) {
-        _portraitCandidates.push({ id, dLy: Infinity, radiusLy: 0, dUnits: Infinity, visible: false });
-        continue;
+    // 注意：不能因为 starPortraits.size 为 0 就整体 return。拉尼亚凯亚等宇宙
+    // 层级页没有恒星特写（starPortraits 为空），但每帧的可见性刷新
+    // （updateBackdropVisibility / applyFocusAnchorScale / 近裁剪面 / 比例尺）
+    // 必须照常执行——此前这里 `if (!starPortraits.size || !TIERS) return;`
+    // 让这些页每帧完全跳过可见性刷新，结构天体/点云永远挂屏，正是
+    // 「拉尼亚球体一直往下显示」的根因之一。恒星特写逻辑单独用条件包裹。
+    if (!TIERS) return;
+    if (starPortraits.size) {
+      const dCamLy = focusDistanceLy();
+      const span = effectiveSpanLy(dCamLy, camera.fov);
+      _portraitCandidates.length = 0;
+      for (const [id, p] of starPortraits) {
+        if (!p.node.group.visible) {
+          _portraitCandidates.push({ id, dLy: Infinity, radiusLy: 0, dUnits: Infinity, visible: false });
+          continue;
+        }
+        p.node.group.getWorldPosition(_portraitWp);
+        const dUnits = camera.position.distanceTo(_portraitWp);
+        _portraitCandidates.push({
+          id, dUnits,
+          dLy: dUnits / UNITS_PER_LY,
+          radiusLy: starRadiusLy(p.def.radiusSun),
+          visible: true,
+        });
       }
-      p.node.group.getWorldPosition(_portraitWp);
-      const dUnits = camera.position.distanceTo(_portraitWp);
-      _portraitCandidates.push({
-        id, dUnits,
-        dLy: dUnits / UNITS_PER_LY,
-        radiusLy: starRadiusLy(p.def.radiusSun),
-        visible: true,
-      });
-    }
-    const winner = selectStarPortrait(_portraitCandidates, span);
-    for (const c of _portraitCandidates) {
-      const p = starPortraits.get(c.id);
-      if (c.id !== winner) { p.group.visible = false; continue; }
-      const a = portraitOpacity(c.dLy, c.radiusLy);
-      if (a < 0.01) { p.group.visible = false; continue; }
-      p.group.visible = true;
-      p.group.scale.setScalar(portraitRadius(p.def.radiusSun, c.dUnits, UNITS_PER_LY));
-      p.sphere.material.opacity = a;
-      p.sphere.rotation.y += dtSec * 0.05;   // 光球缓慢自转，特写里不至于死板
-      // 加法混合下 opacity 不可靠，色球 / 日冕直接按可见阈值开关
-      p.rim.visible = p.corona.visible = a > 0.15;
+      const winner = selectStarPortrait(_portraitCandidates, span);
+      for (const c of _portraitCandidates) {
+        const p = starPortraits.get(c.id);
+        if (c.id !== winner) { p.group.visible = false; continue; }
+        const a = portraitOpacity(c.dLy, c.radiusLy);
+        if (a < 0.01) { p.group.visible = false; continue; }
+        p.group.visible = true;
+        p.group.scale.setScalar(portraitRadius(p.def.radiusSun, c.dUnits, UNITS_PER_LY));
+        p.sphere.material.opacity = a;
+        p.sphere.rotation.y += dtSec * 0.05;   // 光球缓慢自转，特写里不至于死板
+        // 加法混合下 opacity 不可靠，色球 / 日冕直接按可见阈值开关
+        p.rim.visible = p.corona.visible = a > 0.15;
+      }
     }
 
     // 跟随态与自由态都按视锥刷新背景与屏幕空间点尺寸：旋转视角会改变入画集合，
     // 退出跟随后天体也不会被「档位距离窗口」整体清空。
+    // 这部分每帧必须执行，与是否有恒星特写无关。
     updateBackdropVisibility();
     applyFocusAnchorScale();
     // 近裁剪面跟着取景尺度走，而不是钉死在 1e-10：9R 特写时它是 1e-9 量级，
@@ -1807,6 +1856,7 @@ export function start(system) {
       }
     }
     // 比例尺文案按真实视野刷新（节流），不再驱动任何可见性 / 跳档逻辑。
+    const span = effectiveSpanLy(focusDistanceLy(), camera.fov);
     if (!lastVisibilitySpan || Math.abs(span - lastVisibilitySpan) > lastVisibilitySpan * 0.03) {
       lastVisibilitySpan = span;
       updateScaleBarUI(currentTier, span);
@@ -3304,6 +3354,41 @@ export function start(system) {
       },
       // 跃迁测试钩子（仅调试）：主动触发到目标档位的跃迁，供 CDP 验证峰值切档
       warpTo: (i) => warpToTier(i),
+      // 瞬时切档钩子（仅调试）：跳过跃迁动画直接落定到目标档，供 CDP 确定性验证
+      // 各档位可见性。warpTo() 是动画，sleep 不足会读到旧档，验证不可信。
+      setTierInstant: (i) => applyTier(i, { instant: true }),
+      // 模拟用户点击天体（仅调试）：进入跟随态，供 CDP 验证跟随态连续缩放下
+      // 结构天体/点云是否仍挂屏——这是「拉尼亚球体一直往下显示」的真实路径。
+      selectBody: (id) => selectBody(id),
+      // 模拟跟随态下滚轮连续缩放（仅调试）：直接驱动 flyFocusTo 缩到指定光年。
+      flyFocusTo: (ly) => flyFocusTo(ly),
+      // 立即设置跟随距离（仅调试）：绕过 flyFocusTo 的 lerp 动画，直接把
+      // follow.offset/want 设到指定光年并停止 isMoving。诊断脚本用它确定性
+      // 验证「视野缩到几光年」时结构天体/点云是否还挂屏，不依赖动画帧收敛。
+      // 必须同时更新 camera.position / controls.target / follow.lastPos，否则
+      // 下一帧 updateFollow 会检测到 userMoved（相机位置与 offset 不一致），
+      // 把 offset 覆盖回相机当前偏移，距离又回到原值。
+      setFollowDistanceInstant: (ly) => {
+        if (!follow) return false;
+        const dUnits = Math.max(1e-15, ly * UNITS_PER_LY);
+        const wp = new THREE.Vector3();
+        follow.object.getWorldPosition(wp);
+        const dir = follow.offset.clone();
+        if (dir.lengthSq() < 1e-30) dir.set(0, 0.42, 1);
+        dir.normalize().multiplyScalar(dUnits);
+        follow.offset.copy(dir);
+        follow.want.copy(dir);
+        follow.lastPos.copy(wp);
+        controls.target.copy(wp);
+        camera.position.copy(wp).add(dir);
+        camera.lookAt(wp);
+        isMoving = false;
+        return true;
+      },
+      // 暴露场景（仅调试）：供 CDP 遍历整个 scene，dump 所有可见的 mesh/sprite/points，
+      // 不依赖 visibleBodies（那只统计 byId 锚点），找出其他渲染球体的路径。
+      scene,
+      renderer,
       // OpenNGC 深空点云（仅调试）：暴露 pick(i) 让 CDP 直接验证「点中深空点 → 信息卡」链路
       openngc: {
         count: OPENNGC_META.ids.length,
