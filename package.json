@@ -53,6 +53,7 @@
     "check:warp:browser": "node scripts/check-warp-browser.mjs",
     "check:warp:crosspage": "node scripts/check-warp-cross-page.mjs",
     "check:level-nav-warp": "node scripts/check-level-nav-warp-browser.mjs",
+    "check:warp:reversible": "node scripts/check-warp-reversible-browser.mjs",
     "check:constellations": "node scripts/check-constellations.mjs",
     "check:constel-names": "node scripts/check-constellation-names-browser.mjs",
     "gen:constellations": "node scripts/fetch-constellations.mjs",

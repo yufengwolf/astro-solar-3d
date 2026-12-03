@@ -32,7 +32,10 @@ import { periodText as periodTextOf } from './orbit-tree.js';
 import { mountUniverseNav } from './nav.js';
 import { resolveBody, bodyHref, carryParams, currentPageFile } from './deeplinks.js';
 import { orbitAngle, coRotate } from './follow.js';
-import { createWarp, navigateWithWarp, warpArrive, setLevelFlightResolver } from './warp.js';
+import {
+  createWarp, navigateWithWarp, warpArrive, setLevelFlightResolver,
+  getReverseEdge, warpPageKey,
+} from './warp.js';
 import {
   t, distText, tierLabel, tierShort, spanText, systemName, groupName,
   viewName, infoKey, infoValue, bodyName, shortName,
@@ -2478,29 +2481,25 @@ export function start(system) {
    * 无对应点的跳转。
    */
   setLevelFlightResolver((url, dir) => {
-    // 目标 url 折算到层级节点 id（去掉 query / .html）
+    // 目标 url 折算到层级节点 id。debug/lang/embed 等噪声 query 必须先丢掉，
+    // 否则「银河系→太阳系?debug=1」匹配不到 childSystem='solar.html'，
+    // 会退化成静止星场后突然切页。
+    const want = warpPageKey(url);
     let targetNode = null;
     try {
-      const u = new URL(url, location.href);
-      const file = u.pathname.split('/').pop();
-      targetNode = resolveCurrentId(u.search, '/' + file);
+      const node = new URL(url, location.href).searchParams.get('node');
+      targetNode = resolveCurrentId(node ? '?node=' + encodeURIComponent(node) : '',
+        '/' + want.split('?')[0]);
     } catch { /* 相对/非法 url 忽略 */ }
 
     if (dir > 0) {
       // 下钻：优先找 childSystem 指向目标 url 的天体（银河系页太阳→solar.html、
       // 宇宙页锚点→cosmos.html?node=xxx），其次找 id 恰为目标节点的天体。
-      const norm = (s) => {
-        if (!s) return '';
-        try {
-          const a = new URL(s, location.href);
-          return a.pathname.split('/').pop() + a.search;
-        } catch { return s; }
-      };
-      const want = norm(url);
       let def = null;
       let defId = null;
       for (const [id, d] of infoById) {
-        if (norm(d.childSystem) === want || norm(d.stellarSystem) === want) {
+        if ((d.childSystem && warpPageKey(d.childSystem) === want)
+          || (d.stellarSystem && warpPageKey(d.stellarSystem) === want)) {
           def = d; defId = id; break;
         }
       }
@@ -2512,11 +2511,37 @@ export function start(system) {
       return flyTargetFor(def, defId);
     }
 
-    // 上浮 (dir<0)：相机沿视线反向拉远，让当前层级缩成一个点。
-    // 终点取当前相机到 target 距离的 max(30×, 当前 maxDistance×3)，
-    // 保证整层明显缩小；target 保持在聚焦中心，视线方向不变。
+    // 上浮 (dir<0)：把当初「目标页 → 当前页」那次下钻的相机轨迹倒放。
+    // 下钻是 A 的广角 → A 里 B 代表点的特写（距离 ÷ratio、视线转 Δq）；
+    // 倒放就是当前页广角 → 距离 ×ratio、视线转 Δq⁻¹，星场包络也由
+    // warp.js 反过来播。这样 A→B 与 B→A 真的是同一段动画的正反播放。
     const tgt = controls.target.clone();
     const cam = camera.position.clone();
+    const edge = getReverseEdge(location.href, url);
+    if (edge?.fromPose?.pos && edge?.toPose?.pos) {
+      const vec = (p) => new THREE.Vector3(...p);
+      const fp = vec(edge.fromPose.pos);
+      const ft = vec(edge.fromPose.target ?? edge.fromPose.pos);
+      const tp = vec(edge.toPose.pos);
+      const tt = vec(edge.toPose.target ?? edge.toPose.pos);
+      const fDist = fp.distanceTo(ft);
+      const tDist = tp.distanceTo(tt);
+      const fDir = fp.sub(ft).normalize();
+      const tDir = tp.sub(tt).normalize();
+      if (fDist > 1e-9 && tDist > 1e-9 && fDir.lengthSq() > 0 && tDir.lengthSq() > 0) {
+        const ratio = Math.max(1.05, Math.min(fDist / tDist, 1e4));
+        const curDir = cam.clone().sub(tgt);
+        if (curDir.lengthSq() < 1e-12) curDir.set(0, 0.42, 1);
+        curDir.normalize();
+        // 下钻把 fDir 转到 tDir；倒放把当前视线按同一个旋转的逆转回去。
+        const back = new THREE.Quaternion().setFromUnitVectors(tDir, fDir);
+        const revDir = curDir.applyQuaternion(back).normalize();
+        const revPos = tgt.clone().addScaledVector(revDir, cam.distanceTo(tgt) * ratio);
+        return { to: { pos: revPos, target: tgt } };
+      }
+    }
+
+    // 没有下钻记忆（直接打开页面 / 跨会话）时退化为等比拉远，仍保证缩成点。
     const toCam = cam.clone().sub(tgt);
     if (toCam.lengthSq() < 1e-12) toCam.set(0, 0.42, 1);
     toCam.normalize();

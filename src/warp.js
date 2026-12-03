@@ -22,6 +22,11 @@
  *     瞬间导航——用户看到「镜头一路飞过去并落定」，而不是星场在静态相机
  *     前飞驰、末帧突然跳页。
  *
+ *  3. 正反互逆：下钻时把这条边的相机起点/终点存进 sessionStorage；从子层
+ *     跳回父层时取出同一条边**倒放**——缩放倍数取倒数、视线旋转取逆矩阵、
+ *     星场包络由「加速→满速」翻成「满速→减速」、飞行节奏也倒过来。于是
+ *     本星系群→银河系 与 银河系→本星系群 是同一段动画的正反播放。
+ *
  * 设计约束：
  *  - 星场非激活时整层隐藏，零开销，不影响静态画面与性能。
  *  - 尊重 prefers-reduced-motion：关闭后所有跃迁立即完成（仍执行 onPeak）。
@@ -76,6 +81,15 @@ function flyProgress(t) {
   return 0.8 + 0.2 * smooth(u);
 }
 
+// 倒放包络：上浮（dir<0）必须把下钻那 5 秒逐帧倒过来播。
+// 下钻强度 = 加速→满速保持；倒过来 = 满速起步→减速落定。
+// 注意 exitEnvelope 在 t=1 时为 1、t=0 时为 0，所以 reverse 要取 1-t。
+function reverseEnvelope(t) { return exitEnvelope(1 - clamp01(t)); }
+// 倒放进度：相机仍是从「自己的起点」飞到「自己的终点」(p: 0→1)，
+// 但节奏要倒过来，所以是 1 - flyProgress(1-t)，不是 flyProgress(1-t)。
+function reverseFlyProgress(t) { return 1 - flyProgress(1 - clamp01(t)); }
+const forwardDir = (dir) => (dir ?? 1) >= 0;
+
 // 模块级持有当前控制器，供跨页出场调用 pulse()（当前场景加速冲出去）。
 let activeWarp = null;
 
@@ -85,6 +99,61 @@ let activeWarp = null;
 // 首页等无 3D 场景的页面不注入 → 解析器为 null → 自动退化为原 pulse 星场。
 let levelFlightResolver = null;
 export function setLevelFlightResolver(fn) { levelFlightResolver = fn; }
+
+// ---------------------------------------------------------------------------
+// 层级跃迁的「边轨迹」记忆：下钻时把相机从哪飞到哪记下来，反向跳回时按同一
+// 条轨迹倒放（缩放倍数取倒数、角度旋转取逆），让 A→B 与 B→A 真的是逆过程。
+// 只存 sessionStorage：刷新 / 关标签即失效，不污染长期状态。
+// ---------------------------------------------------------------------------
+const EDGE_KEY = 'astroWarpEdges';
+const EDGE_MAX = 12;
+const EDGE_TTL = 10 * 60 * 1000;
+
+/** 层级 url 归一化：只认页面文件 + cosmos 的 node 参数，忽略 lang/debug 等噪声。 */
+export function warpPageKey(u) {
+  try {
+    const a = new URL(u, location.href);
+    const file = a.pathname.split('/').pop() || 'index.html';
+    const node = a.searchParams.get('node');
+    return file + (node ? '?node=' + encodeURIComponent(node) : '');
+  } catch { return String(u); }
+}
+function readEdges() {
+  try {
+    const raw = sessionStorage.getItem(EDGE_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    const now = Date.now();
+    return list.filter((e) => e && e.at > now - EDGE_TTL);
+  } catch { return []; }
+}
+function writeEdges(list) {
+  try { sessionStorage.setItem(EDGE_KEY, JSON.stringify(list.slice(-EDGE_MAX))); } catch { /* 隐私模式忽略 */ }
+}
+/** 记下一条下钻边：fromPage → toPage 的相机起点 / 终点位姿。 */
+export function recordWarpEdge(fromUrl, toUrl, fromPose, toPose) {
+  if (!fromPose || !toPose) return;
+  const at = Date.now();
+  const from = warpPageKey(fromUrl);
+  const to = warpPageKey(toUrl);
+  if (from === to) return;
+  const list = readEdges().filter((e) => !(e.from === from && e.to === to));
+  list.push({ at, from, to, fromPose, toPose });
+  writeEdges(list);
+}
+/** 找用于倒放的下钻边：当前在 curPage，要回 tgtPage → 取当初 tgtPage→curPage 那条。 */
+export function getReverseEdge(curUrl, tgtUrl) {
+  const cur = warpPageKey(curUrl);
+  const tgt = warpPageKey(tgtUrl);
+  const list = readEdges();
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].from === tgt && list[i].to === cur) return list[i];
+  }
+  return null;
+}
+/** 诊断钩子：把倒放决定暴露给 CDP 验证（无需解析 sessionStorage）。 */
+export function getWarpEdges() { return readEdges(); }
 
 /**
  * @param {THREE.Scene} scene
@@ -132,7 +201,8 @@ export function createWarp(scene, camera, controls) {
       return;
     }
     S.active = true;
-    field.update(0.0001, 1 / 60, camera, S.direction);
+    // 倒放的第一帧就是满速（下钻的最后一帧），不能从 0 起步。
+    field.update(forwardDir(S.direction) ? 0.0001 : 1, 1 / 60, camera, S.direction);
   }
 
   function abort() {
@@ -149,8 +219,12 @@ export function createWarp(scene, camera, controls) {
     const t = S.t;
 
     // 页内三段式落定；跨页出场/飞行加速后满速保持到末帧（冲出去不减速）。
+    // 向上回是下钻的倒放：满速起步、逐帧减速落定，所以包络要取 1-t。
+    const forward = forwardDir(S.direction);
     const strength =
-      S.mode === 'exit' || S.mode === 'fly' ? exitEnvelope(t) : envelope(t);
+      S.mode === 'exit' || S.mode === 'fly'
+        ? (forward ? exitEnvelope(t) : reverseEnvelope(t))
+        : envelope(t);
     field.update(strength * S.intensity, dtSec, camera, S.direction);
 
     // 飞行过渡：相机沿单调进度曲线从起点位姿真实飞向终点位姿，t=1 恰好抵达。
@@ -163,7 +237,7 @@ export function createWarp(scene, camera, controls) {
         const to = S.flyResolve();
         if (to) S.flyTo = { pos: to.pos, target: to.target ?? to.pos };
       }
-      const p = flyProgress(t);
+      const p = forward ? flyProgress(t) : reverseFlyProgress(t);
       camera.position.lerpVectors(S.flyFrom.pos, S.flyTo.pos, p);
       if (controls) {
         controls.target.lerpVectors(S.flyFrom.target, S.flyTo.target, p);
@@ -204,7 +278,8 @@ export function createWarp(scene, camera, controls) {
     S.intensity = 1;
     S.onPeak = null;
     S.onDone = onDone ?? (() => field.hide());
-    field.update(0.0001, 1 / 60, camera, S.direction);
+    // 上浮倒放：满速起步，逐帧减速；下钻：从 0 加速。
+    field.update(forwardDir(S.direction) ? 0.0001 : 1, 1 / 60, camera, S.direction);
     return true;
   }
 
@@ -244,15 +319,25 @@ export function createWarp(scene, camera, controls) {
     S.intensity = 1;
     S.onPeak = null;
     S.onDone = opts.onDone ?? (() => field.hide());
-    field.update(0.0001, 1 / 60, camera, S.direction);
+    // 上浮倒放：满速起步，逐帧减速；下钻：从 0 加速。
+    field.update(forwardDir(S.direction) ? 0.0001 : 1, 1 / 60, camera, S.direction);
     return true;
   }
 
-  activeWarp = { pulse, flyTo };
+  activeWarp = {
+    pulse,
+    flyTo,
+    /** 供 navigateWithWarp 记下本次下钻的起点位姿（飞行起点就是当前位姿）。 */
+    getPose: () => ({
+      pos: camera.position.clone(),
+      target: controls ? controls.target.clone() : camera.position.clone(),
+    }),
+  };
 
   const strengthNow = () => (S.active
     ? +(S.mode === 'exit' || S.mode === 'fly'
-      ? exitEnvelope(S.t) : envelope(S.t)).toFixed(3)
+      ? (forwardDir(S.direction) ? exitEnvelope(S.t) : reverseEnvelope(S.t))
+      : envelope(S.t)).toFixed(3)
     : 0);
 
   return {
@@ -334,6 +419,22 @@ export function navigateWithWarp(url, flyTo, direction = 1) {
       ?? (typeof levelFlightResolver === 'function'
         ? levelFlightResolver(url, direction)
         : null);
+    // 下钻时记下这条边，反向跳回时 main.js 的解析器据此倒放同一条轨迹。
+    if (flight && forwardDir(direction)) {
+      try {
+        const pose = activeWarp?.getPose?.();
+        if (pose) {
+          recordWarpEdge(
+            location.href, url,
+            { pos: pose.pos.toArray(), target: pose.target.toArray() },
+            {
+              pos: flight.to.pos.toArray(),
+              target: (flight.to.target ?? flight.to.pos).toArray(),
+            },
+          );
+        }
+      } catch { /* 记忆失败不影响跃迁本身 */ }
+    }
     const started = flight
       ? activeWarp?.flyTo?.({ ...flight, onDone: go, direction })
       : activeWarp?.pulse(OUT_MS / 1000, go, direction);
