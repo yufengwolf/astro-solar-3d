@@ -32,7 +32,7 @@ import { periodText as periodTextOf } from './orbit-tree.js';
 import { mountUniverseNav } from './nav.js';
 import { resolveBody, bodyHref, carryParams, currentPageFile } from './deeplinks.js';
 import { orbitAngle, coRotate } from './follow.js';
-import { createWarp, navigateWithWarp, warpArrive } from './warp.js';
+import { createWarp, navigateWithWarp, warpArrive, setLevelFlightResolver } from './warp.js';
 import {
   t, distText, tierLabel, tierShort, spanText, systemName, groupName,
   viewName, infoKey, infoValue, bodyName, shortName,
@@ -2460,6 +2460,69 @@ export function start(system) {
     };
     return { to, resolve };
   }
+
+  /**
+   * 层级导航的飞行终点解析器（下钻放大 / 上浮缩成点）。
+   *
+   * nav.js 的 ↑↓/面包屑/地图、以及滚轮上浮都只传 url，不传飞行终点。
+   * 过去它们走纯星场出场，相机静止 5 秒后突然切页——用户明确反馈
+   * 「效果放一会儿突然切换」。注入本解析器后，navigateWithWarp 出场时
+   * 自动向当前页要相机终点，让层级跳转也像点天体下钻一样有连续镜头：
+   *
+   *  - 下钻 (dir>0)：在当前页找「代表目标层级」的那个天体点，飞向它并放大，
+   *    末帧抵达瞬间切页。银河系→太阳系就是飞向太阳那个点。
+   *  - 上浮 (dir<0)：相机从当前位姿沿视线拉远到很远，让当前整个层级在
+   *    出场动画里慢慢缩成一个点，末帧切到上一层级。
+   *
+   * 找不到代表天体则返回 null → warp.js 退化为原星场 pulse，不影响首页等
+   * 无对应点的跳转。
+   */
+  setLevelFlightResolver((url, dir) => {
+    // 目标 url 折算到层级节点 id（去掉 query / .html）
+    let targetNode = null;
+    try {
+      const u = new URL(url, location.href);
+      const file = u.pathname.split('/').pop();
+      targetNode = resolveCurrentId(u.search, '/' + file);
+    } catch { /* 相对/非法 url 忽略 */ }
+
+    if (dir > 0) {
+      // 下钻：优先找 childSystem 指向目标 url 的天体（银河系页太阳→solar.html、
+      // 宇宙页锚点→cosmos.html?node=xxx），其次找 id 恰为目标节点的天体。
+      const norm = (s) => {
+        if (!s) return '';
+        try {
+          const a = new URL(s, location.href);
+          return a.pathname.split('/').pop() + a.search;
+        } catch { return s; }
+      };
+      const want = norm(url);
+      let def = null;
+      let defId = null;
+      for (const [id, d] of infoById) {
+        if (norm(d.childSystem) === want || norm(d.stellarSystem) === want) {
+          def = d; defId = id; break;
+        }
+      }
+      if (!def && targetNode) {
+        def = infoById.get(targetNode) ?? null;
+        defId = targetNode;
+      }
+      if (!def) return null;
+      return flyTargetFor(def, defId);
+    }
+
+    // 上浮 (dir<0)：相机沿视线反向拉远，让当前层级缩成一个点。
+    // 终点取当前相机到 target 距离的 max(30×, 当前 maxDistance×3)，
+    // 保证整层明显缩小；target 保持在聚焦中心，视线方向不变。
+    const tgt = controls.target.clone();
+    const cam = camera.position.clone();
+    const toCam = cam.clone().sub(tgt);
+    if (toCam.lengthSq() < 1e-12) toCam.set(0, 0.42, 1);
+    toCam.normalize();
+    const far = Math.max(cam.distanceTo(tgt) * 30, controls.maxDistance * 3);
+    return { to: { pos: tgt.clone().addScaledVector(toCam, far), target: tgt } };
+  });
 
   window.addEventListener('mousemove', (e) => {
     mouse.x = (e.clientX / window.innerWidth) * 2 - 1;

@@ -79,6 +79,13 @@ function flyProgress(t) {
 // 模块级持有当前控制器，供跨页出场调用 pulse()（当前场景加速冲出去）。
 let activeWarp = null;
 
+// 层级导航的飞行终点解析器：nav.js / 滚轮上浮等只传 url 的跳转，出场时回调
+// 当前页注入的解析器，把「飞向目标点 / 拉远缩成点」的相机终点交给 flyTo，
+// 让层级跳转也像点天体下钻一样有连续镜头衔接，而不是静止星场后突然切页。
+// 首页等无 3D 场景的页面不注入 → 解析器为 null → 自动退化为原 pulse 星场。
+let levelFlightResolver = null;
+export function setLevelFlightResolver(fn) { levelFlightResolver = fn; }
+
 /**
  * @param {THREE.Scene} scene
  * @param {THREE.PerspectiveCamera} camera
@@ -317,10 +324,18 @@ export function navigateWithWarp(url, flyTo, direction = 1) {
   };
   // 星场未就绪/已在跃迁中也要能导航：退化为立即跳转。
   try {
-    // 有飞行终点走 flyTo（相机真实飞行），否则走 pulse（仅星场飞驰）。
+    // 飞行终点优先级：调用方显式传入 > 当前页注入的层级解析器 > 无（纯星场）。
+    // 层级导航（↑↓/面包屑/地图/滚轮上浮）只传 url，这里自动向当前页要终点：
+    //   下钻 → 飞向目标层级在当前页的代表天体点并放大；
+    //   上浮 → 相机沿视线拉远，让当前层级缩成一个点。
+    // 首页等无 3D 场景未注入解析器 → flight=null → 退化为原 pulse。
     // direction 贯穿：下钻 +1 放大，向上回 -1 缩小。
-    const started = flyTo
-      ? activeWarp?.flyTo?.({ ...flyTo, onDone: go, direction })
+    const flight = flyTo
+      ?? (typeof levelFlightResolver === 'function'
+        ? levelFlightResolver(url, direction)
+        : null);
+    const started = flight
+      ? activeWarp?.flyTo?.({ ...flight, onDone: go, direction })
       : activeWarp?.pulse(OUT_MS / 1000, go, direction);
     if (!started) go();
   } catch { go(); }

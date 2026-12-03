@@ -145,8 +145,8 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     console.log(`  向上回跃迁状态: ${JSON.stringify(st)}`);
     check(st.warp && st.warp.active === true, '向上回星场飞驰激活');
     check(st.warp && st.warp.direction === -1, `向上回方向 = -1（缩小感）实际 ${st.warp?.direction}`);
-    // 向上回无当前场景内坐标，走 pulse（纯星场出场），不飞行
-    check(st.warpFlying === false, '向上回走纯星场出场（无飞行过渡）');
+    // 向上回也走相机飞行：沿视线拉远，让当前层级缩成一个点再切页（不再静止星场突然切）。
+    check(st.warpFlying === true, '向上回走相机拉远飞行（层级缩成点）');
 
     let navigated = false;
     for (let i = 0; i < 120; i++) {

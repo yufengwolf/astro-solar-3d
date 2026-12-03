@@ -47,7 +47,7 @@ has(field, /lines\.quaternion\.copy\(cam\.quaternion\)/, '星场随当前相机�
 
 console.log('=== main.js 接线 ===');
 const main = read('src/main.js');
-has(main, /import \{ createWarp, navigateWithWarp, warpArrive \} from '\.\/warp\.js'/, '导入 warp 模块');
+has(main, /import \{[^}]*createWarp[^}]*navigateWithWarp[^}]*warpArrive[^}]*setLevelFlightResolver[^}]*\} from '\.\/warp\.js'/, '导入 warp 模块（含层级飞行解析器）');
 has(main, /const warp = createWarp\(scene, camera, controls\)/, '用 scene/camera/controls 挂接 3D 星场（飞行过渡需插值 target）');
 has(main, /warp\.update\(dtSec\)/, '动画循环驱动跃迁包络');
 has(main, /warpArrive\(\)/, '首帧渲染后收尾 canvas 星场');
@@ -75,7 +75,9 @@ has(warp, /camera\.lookAt\(controls\.target\)/, '飞行期间相机始终看向�
 has(warp, /get flying\(\) \{ return S\.active && S\.mode === 'fly'; \}/, '暴露 flying 标志供 main.js 让路');
 has(warp, /activeWarp = \{ pulse, flyTo \}/, '跨页出口同时暴露 pulse 与 flyTo');
 has(warp, /export function navigateWithWarp\(url, flyTo/, 'navigateWithWarp 接受飞行终点参数');
-has(warp, /activeWarp\?\.flyTo\?\.\(\{ \.\.\.flyTo, onDone: go, direction \}\)/, '有飞行终点时走 flyTo（带方向），否则走 pulse');
+has(warp, /const flight = flyTo\s*\?\?[\s\S]*?levelFlightResolver[\s\S]*?: null\)/, '飞行终点取显式参数或层级解析器');
+has(warp, /flight\s*\?\s*activeWarp\?\.flyTo\?\.\(\{ \.\.\.flight, onDone: go, direction \}\)\s*:\s*activeWarp\?\.pulse/, '有飞行终点走 flyTo（带方向），否则走 pulse');
+has(warp, /export function setLevelFlightResolver/, '层级飞行解析器可注入（层级导航也有相机衔接）');
 has(main, /function flyTargetFor\(def, id\)/, 'main.js 计算飞行终点位姿（天体世界坐标 + 相机偏移）');
 has(main, /obj\.getWorldPosition\(wp\)/, '飞行终点取目标天体真实世界坐标');
 has(main, /dir\.normalize\(\)\.multiplyScalar\(followDistance\(def\)\)/, '飞行终点偏移复用 followDistance 取景公式');
