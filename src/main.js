@@ -1000,6 +1000,7 @@ export function start(system) {
         twoMrsCloud.frustumCulled = false;
         twoMrsCloud.name = '2mrs:member-galaxies';
         twoMrsCloud.userData.baseOpacity = 0.55;
+        twoMrsCloud.visible = structCloudVisible();
         (galaxyGroup || scene).add(twoMrsCloud);
       }).catch(() => { /* 点云只是背景层，加载失败不影响导航与信息卡 */ });
     }
@@ -1064,6 +1065,9 @@ export function start(system) {
             cloud.frustumCulled = false;
             cloud.name = `deep:${cfg.id}`;
             cloud.userData.baseOpacity = op;
+            // 宇宙层级页的深度星表云属结构背景层，按当前档位裁剪可见性；
+            // 银河系本地页的 native 目录云交给 updateCatalogCloudFade 按档淡入。
+            if (system.galaxy?.kind) cloud.visible = structCloudVisible();
             (galaxyGroup || scene).add(cloud);
             deepClouds.push(cloud);
             // 银河系本地页：与 HYG / OpenNGC 一样按比例尺淡入，总览档别盖住旋臂
@@ -1427,6 +1431,18 @@ export function start(system) {
     }
   }
 
+  // 结构背景层（宇宙网 / 拉尼亚流域 / 星系团 / 可观测宇宙视界球）的可见性：
+  // 这些点云按整层跨度（±base）铺开，只在「视野至少覆盖结构跨度一半」的
+  // 全景档显示。一旦缩到内档（视野远小于结构跨度），它们就退化成尺度错乱
+  // 的零散星点「穿视图」——可观测宇宙视界球壳以固定屏幕尺寸把整屏包住，
+  // 拉尼亚流域也一直挂到更小的档位。内档只留通用星场背景与可点击锚点。
+  // 银河系本地星场页（无 galaxy.kind，走 buildMilkyWayHaze）不在此列。
+  function structCloudVisible(tierIdx = currentTier) {
+    if (!system.galaxy?.kind || !TIERS) return true;
+    const structSpan = TIERS[0].spanLy;
+    return TIERS[tierIdx].spanLy >= structSpan * 0.5;
+  }
+
   function applyTier(i, opts = {}) {
     if (!TIERS) return;
     i = Math.max(0, Math.min(TIERS.length - 1, i));
@@ -1502,6 +1518,14 @@ export function start(system) {
         }
         m.size = wantAtten ? baseSize : 1.6;
       });
+    }
+    // 结构背景层按自身跨度裁剪可见性：只在全景档显示，内档整体隐藏，
+    // 避免宇宙网 / 拉尼亚流域 / 可观测宇宙视界球在更小尺度「穿视图」。
+    if (system.galaxy?.kind) {
+      const showStruct = structCloudVisible(i);
+      if (galaxyField) galaxyField.visible = showStruct;
+      if (twoMrsCloud) twoMrsCloud.visible = showStruct;
+      for (const c of deepClouds) c.visible = showStruct;
     }
     // 银盘整体柔光是 15 kpc 尺度的东西，小档只会糊满屏；点云本身仍保留。
     if (galaxyGlow) galaxyGlow.visible = i === 0;
@@ -3224,6 +3248,15 @@ export function start(system) {
           // 上层结构页的 2MRS 真实成员星系点数；银河系/太阳系页应为 0
           twoMrsPoints: twoMrsCloud ? twoMrsCloud.geometry.attributes.position.count : 0,
           deepClouds: deepClouds.map((c) => ({ name: c.name, count: c.geometry.attributes.position.count })),
+          // 结构背景层可见性：宇宙层级页的结构点云（宇宙网 / 拉尼亚流域 / 星系团 /
+          // 可观测宇宙视界球 / 2MRS / 深空星表）只在全景档显示，内档整体隐藏。
+          // 供浏览器验证「星点不再穿视图、视界球不再挂到更小档位」。
+          structCloud: {
+            hasKind: !!system.galaxy?.kind,
+            galaxyField: galaxyField ? galaxyField.visible : null,
+            twoMrs: twoMrsCloud ? twoMrsCloud.visible : null,
+            deep: deepClouds.map((c) => c.visible),
+          },
           visibleBodies: [...byId.entries()]
             .filter(([, n]) => n.group.visible).map(([id]) => id),
           visiblePortraits: [...starPortraits.values()].filter((p) => p.group.visible).length,

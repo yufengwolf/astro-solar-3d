@@ -63,7 +63,8 @@
     "check:unified-browser": "node scripts/check-unified-browser.mjs",
     "check:view-nav-browser": "node scripts/check-view-nav-browser.mjs",
     "check:angular-lod": "node scripts/check-angular-lod.mjs",
-    "check:angular-lod-browser": "node scripts/check-angular-lod-browser.mjs"
+    "check:angular-lod-browser": "node scripts/check-angular-lod-browser.mjs",
+    "check:struct-cloud-visibility": "node scripts/check-struct-cloud-visibility-browser.mjs"
   },
   "devDependencies": {
     "vite": "^4.5.0"
