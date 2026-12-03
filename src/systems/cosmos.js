@@ -300,8 +300,14 @@ function deepCloudsFor(node, inner) {
   const c = cosmicVec(node.id);
   if (!c) return [];
   const radiusKpc = Math.max(node.spanLy / COSMIC_LY_PER_KPC * 0.5, 12000);
+  // 成熟星表（CF4 / 2M++）原本用「以结构中心为球心、radiusKpc 为半径」的球体积
+  // 筛选，会把实测星系压成独立球壳——径向密度集中在边缘桶，视觉上自成一个球体，
+  // 盖住 galaxyField 的真实网状/流域结构。把筛选半径缩到 0.45 倍，让实测点集中
+  // 在结构中心附近（与 galaxyField 的汇聚点重合），不再撑出独立球体；同时降点数
+  // 和透明度，让成熟包作为结构的补充层，而非主导视觉。
+  const filterKpc = radiusKpc * 0.45;
   const scale = inner / radiusKpc;
-  const base = { center: c, scale, maxKpc: radiusKpc };
+  const base = { center: c, scale, maxKpc: filterKpc };
   if (node.id === 'hcbg') {
     // 357 个 GRB 是覆盖全天、跨越全红移（z≈0.006–9.4）的示踪样本，不能用
     // 「以结构中心为球心、固定半径」去筛（那样只剩 6 个）。必须按真实绝对坐标
@@ -312,8 +318,8 @@ function deepCloudsFor(node, inner) {
   }
   if (Math.hypot(...c) > DEEP_SURVEY_REACH_KPC) return [];
   return [
-    { ...base, id: 'cf4', maxPoints: 3600, opacity: 0.62, size: 1.2 },
-    { ...base, id: '2mpp', maxPoints: 3600, opacity: 0.46, size: 1.0 },
+    { ...base, id: 'cf4', maxPoints: 1800, opacity: 0.35, size: 1.2 },
+    { ...base, id: '2mpp', maxPoints: 1800, opacity: 0.28, size: 1.0 },
   ];
 }
 

@@ -1094,8 +1094,15 @@ export function start(system) {
   // 可能一颗都不剩，画面整片变黑（实测拖拽 94° 后可见天体 8→2）。这层球壳
   // 代表更远、方向固定的星空：任何视角都有星点，转镜头时按方向切换，仍是
   // 三维透视，而不是一张贴在屏幕上的静态背景图。
+  //
+  // 这层装饰星壳半径固定 120，只适合本地页（太阳系 / 银河系）的尺度。宇宙
+  // 层级页（galaxy.kind 存在：宇宙 / 超星系团 / 星系团 / 本星系群 / 星系）
+  // 的结构本身就以「结构中心为原点、本层跨度归一化」排布在 ±17 单位的结构
+  // 坐标空间，半径 120 的星壳既不在结构坐标空间内、也和真实结构尺度错乱，
+  // 会在画面上叠出一层和真实网状结构无关的球壳——正是被反复投诉的「球体」。
+  // 宇宙层级页不创建它。
   let skyPoints = null;
-  if (system.scaleTiers || system.starfield) {
+  if ((system.scaleTiers || system.starfield) && !system.galaxy?.kind) {
     const N = 2400;
     const skyRng = mulberry32(20261110);
     const skyPos = new Float32Array(N * 3);
