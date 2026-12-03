@@ -451,7 +451,7 @@ export function makeCosmosSystem(nodeId) {
   const portrait = hasPortrait(node.id) ? portraitOf(node.id) : null;
 
   // 有子节点：画面里就是这些下级成员（本星系群页显示银河系/仙女座…）。
-  // 叶子节点：把「上级 + 同级」摆成可点的导航锚点，任何一层都能继续走。
+  // 叶子节点：只展示该结构自身的真实成员，父级/同级导航交给顶部导航条。
   // 肖像页：中心留给星系本体，导航锚点整体退到外围，不压在盘面上。
   // 所有上层结构页（含主链的拉尼亚凯亚 / 室女座）都补 2MRS 真实成员，
   // 不再按「有没有子节点」一刀切。
@@ -460,11 +460,12 @@ export function makeCosmosSystem(nodeId) {
   // 它的成员只能来自发现它时用的 GRB 红移样本，不能拿近邻星系硬凑。
   const allRealMembers = [...realMembers, ...hcbgMembersFor(node, 6.2)];
   const deepClouds = deepCloudsFor(node, kids.length ? 6.2 : 9);
-  // 层级导航锚点（上级 / 焦点下级 / 同级）始终渲染——这是「拉尼亚凯亚 → 室女座 →
-  // 本星系群 → 银河系 → 太阳系」主链能在场景内逐层点进去的依据。成员节点的 pos
-  // 已由 deriveCosmicPositions() 用 COSMIC_REAL 真实坐标派生，所以即便页面同时叠加
-  // 了真实点云，这些锚点也落在真实几何位置上，不会像早期手写坐标那样飘在数据球外。
-  // （真实点云本身仍照常叠加，见下方 allRealMembers 与 deepClouds。）
+  // 层级导航锚点：肖像页（上级 + 同级退到外围）与有子节点的页（下级成员）在场景内
+  // 渲染导航锚点，这是「拉尼亚凯亚 → 室女座 → 本星系群 → 银河系 → 太阳系」主链
+  // 能在场景内逐层点进去的依据。成员节点的 pos 已由 deriveCosmicPositions() 用
+  // COSMIC_REAL 真实坐标派生，所以即便页面同时叠加了真实点云，这些锚点也落在真实
+  // 几何位置上，不会像早期手写坐标那样飘在数据球外。
+  // 叶子结构页不渲染父级/同级锚点（3D 错乱），导航交给顶部导航条；真实点云照常叠加。
   const members = [];
   if (node.id === 'localgroup' && !portrait) {
     // 真实坐标重建：成员来自本星系群星表，位置用真实三维坐标
@@ -493,20 +494,17 @@ export function makeCosmosSystem(nodeId) {
       });
     }
   } else {
-    // 有真实成员时，导航锚点整体退到外圈，把画面中心留给该结构自己的天体
-    const outer = allRealMembers.length > 0;
-    if (parent) {
-      members.push({ node: parent, group: '上级层级', pos: outer ? [0, 6, -14] : [0, 0, 0], focus: !outer });
-    }
-    sibs.forEach((s, i) => {
-      const ang = (i / Math.max(1, sibs.length)) * Math.PI * 2 + 0.5;
-      const r = (outer ? 13.4 : 5.5) + (i % 3) * 1.6;
-      members.push({
-        node: s, group: '同级层级',
-        pos: [Math.cos(ang) * r, ((i % 3) - 1) * 0.8, Math.sin(ang) * r],
-        focus: false,
-      });
-    });
+    // 叶子结构页（超星系团 / 星系团 / 星系群，无下级节点）：3D 场景只展示该结构
+    // 自身的内容——galaxyField 网状结构 + 2MRS / GRB 真实成员。
+    //
+    // 原先这里把「上级层级」和「同级层级」摆成 3D 导航锚点：上级放在 [0,6,-14]，
+    // 同级用等角度环形排布在半径 ~13 的外圈。这在 3D 里是错乱的——同级结构在真实
+    // 空间里方向距离差异极大（近邻超星系团 vs 160 亿光年外的长城），等角度环形
+    // 既不真实又形成杂乱外圈；上级如可观测宇宙（930 亿光年）画在 1 亿光年跨度
+    // 的页面里尺度完全错乱。
+    //
+    // 父级 / 同级导航完全交给顶部导航条（面包屑 + ↑ 按钮 + 宇宙地图），3D 场景
+    // 不渲染这些导航锚点，避免 3D 错乱。真实成员（allRealMembers）照常叠加。
   }
   // 真实星表成员：主链 / 分支页 / 长城页都补，不再按「有没有子节点」一刀切。
   if (allRealMembers.length) members.push(...allRealMembers);
