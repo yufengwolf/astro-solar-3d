@@ -64,10 +64,6 @@ button { cursor: pointer; }
     -webkit-backdrop-filter: blur(14px);
 }
 .topbar-brand { display: flex; align-items: center; gap: 10px; }
-.wordmark {
-    display: inline-flex; align-items: center; gap: 11px;
-    font-family: var(--font-display); font-weight: 800; letter-spacing: 0.12em; font-size: 0.8rem;
-}
 .mark {
     width: 30px; height: 30px; border-radius: 9px 9px 9px 3px;
     background: var(--grad); color: #0a0b0f; display: grid; place-items: center; font-weight: 900;
