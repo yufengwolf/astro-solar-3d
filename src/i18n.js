@@ -124,10 +124,6 @@ const UI = {
     ladderDesc: '沿这条链任意上下遨游，每一层都能直达',
     levelSuffix: '尺度',
     brand: '御风 YUFENG',
-    rail_collapse: '收起',
-    rail_expand: '展开',
-    rail_open: '打开导航',
-    rail_aria: '作品导航',
   },
   en: {
     langButton: 'Chinese',
@@ -214,10 +210,6 @@ const UI = {
     ladderDesc: 'Travel freely up and down this chain; every level is one click away',
     levelSuffix: 'scale',
     brand: 'YUFENG',
-    rail_collapse: 'Collapse',
-    rail_expand: 'Expand',
-    rail_open: 'Open nav',
-    rail_aria: 'Project navigation',
   },
 };
 

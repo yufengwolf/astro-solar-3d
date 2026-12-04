@@ -5,34 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0a0b0f">
     <title>太阳系 3D 交互可视化</title>
+    <!-- 共享侧栏：单一来源在 yufeng 仓库（Vite 会原样保留外链标签） -->
+    <link rel="stylesheet" href="https://yufeng-8x3.pages.dev/rail.css">
+    <script src="https://yufeng-8x3.pages.dev/rail.js" data-current="astro-solar-3d" defer></script>
     <link rel="stylesheet" href="./style.css">
     <script src="./warp-boot.js"></script>
 </head>
 <body class="home-page">
     <div class="aurora" aria-hidden="true"></div>
 
-    <!-- 左侧作品导航：内容由 entries/home.js 渲染 -->
-    <aside class="rail" id="rail" aria-label="作品导航">
-        <div class="rail-brand">
-            <span class="mark">御</span>
-            <span class="rail-brand-text" data-i18n="brand">御风 YUFENG</span>
-        </div>
-        <nav class="rail-nav" id="railNav"></nav>
-        <button class="rail-collapse" id="railCollapse" type="button" data-i18n-title="rail_collapse" aria-label="收起侧栏">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-            <span class="rail-collapse-text" data-i18n="rail_collapse">收起</span>
-        </button>
-    </aside>
-    <div class="rail-scrim" id="railScrim" hidden></div>
-
     <div class="home-wrap">
         <header class="home-header">
-            <!-- 右侧操作区：语言按钮由 i18n.js 挂载；汉堡按钮仅移动端显示 -->
-            <div class="home-actions" id="homeActions">
-                <button class="rail-open" id="railOpen" type="button" aria-label="打开导航">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
-                </button>
-            </div>
+            <!-- 右侧操作区：语言按钮由 i18n.js 挂载；汉堡按钮由 rail.js 注入到本槽位 -->
+            <div class="home-actions" id="homeActions"></div>
             <h1>宇宙 3D 交互可视化</h1>
             <p>从可观测宇宙一路下钻到行星卫星系统，也能从任意一层向上浮回去，层级之间完全互通。太阳系与 7 个卫星系统按 JPL / PDS 真实轨道参数构建，大尺度结构为定性示意。每页顶部都有层级导航与宇宙地图，支持「视觉放大 ×N」、多取景视角与全屏。</p>
         </header>
