@@ -123,6 +123,11 @@ const UI = {
     ladderTitle: '从宇宙到卫星系统',
     ladderDesc: '沿这条链任意上下遨游，每一层都能直达',
     levelSuffix: '尺度',
+    brand: '御风 YUFENG',
+    rail_collapse: '收起',
+    rail_expand: '展开',
+    rail_open: '打开导航',
+    rail_aria: '作品导航',
   },
   en: {
     langButton: 'Chinese',
@@ -208,6 +213,11 @@ const UI = {
     ladderTitle: 'From the universe to moon systems',
     ladderDesc: 'Travel freely up and down this chain; every level is one click away',
     levelSuffix: 'scale',
+    brand: 'YUFENG',
+    rail_collapse: 'Collapse',
+    rail_expand: 'Expand',
+    rail_open: 'Open nav',
+    rail_aria: 'Project navigation',
   },
 };
 
@@ -464,6 +474,15 @@ function applyStaticI18n() {
     if (desc) desc.textContent = c[2];
     if (go) go.textContent = H.go;
   });
+
+  // 通用 data-i18n 钩子：侧栏品牌、顶栏 wordmark、收起按钮等
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(el.getAttribute('data-i18n'));
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    el.title = t(el.getAttribute('data-i18n-title'));
+    el.setAttribute('aria-label', t(el.getAttribute('data-i18n-title')));
+  });
 }
 
 function mountLangToggle() {
@@ -476,7 +495,11 @@ function mountLangToggle() {
   btn.title = t('langTitle');
   btn.setAttribute('aria-label', t('langTitle'));
   btn.onclick = () => setLang(isEn() ? 'zh' : 'en');
-  document.body.appendChild(btn);
+  // 主页有顶栏：语言按钮挂进顶栏 .nav，与参考站一致；
+  // 3D 页无顶栏，保持 fixed 右上角。
+  const nav = document.querySelector('.topbar .nav');
+  if (nav) nav.appendChild(btn);
+  else document.body.appendChild(btn);
 }
 
 // Node 自检脚本会放一个极简 document 桩来 import 太阳系配置；
