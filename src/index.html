@@ -25,19 +25,14 @@
     </aside>
     <div class="rail-scrim" id="railScrim" hidden></div>
 
-    <header class="shell topbar">
-        <div class="topbar-brand">
-            <button class="rail-open" id="railOpen" type="button" aria-label="打开导航">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
-            </button>
-        </div>
-        <div class="nav">
-            <!-- 语言按钮由 i18n.js 挂载后由 home.js 移入此处 -->
-        </div>
-    </header>
-
     <div class="home-wrap">
         <header class="home-header">
+            <!-- 右侧操作区：语言按钮由 i18n.js 挂载；汉堡按钮仅移动端显示 -->
+            <div class="home-actions" id="homeActions">
+                <button class="rail-open" id="railOpen" type="button" aria-label="打开导航">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+                </button>
+            </div>
             <h1>宇宙 3D 交互可视化</h1>
             <p>从可观测宇宙一路下钻到行星卫星系统，也能从任意一层向上浮回去，层级之间完全互通。太阳系与 7 个卫星系统按 JPL / PDS 真实轨道参数构建，大尺度结构为定性示意。每页顶部都有层级导航与宇宙地图，支持「视觉放大 ×N」、多取景视角与全屏。</p>
         </header>

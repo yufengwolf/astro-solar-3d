@@ -52,36 +52,11 @@ button { cursor: pointer; }
 .aurora::before { top: -16vw; left: -8vw; background: radial-gradient(circle, rgba(167, 139, 250, 0.2), transparent 65%); }
 .aurora::after { bottom: -20vw; right: -10vw; background: radial-gradient(circle, rgba(103, 232, 249, 0.12), transparent 65%); }
 
-.shell { width: var(--shell); margin: 0 auto; position: relative; z-index: 1; }
-
-/* 顶栏（sticky 玻璃栏） */
-.topbar {
-    position: sticky; top: 0; z-index: 30;
-    display: flex; align-items: center; justify-content: space-between; height: 70px;
-    border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--bg) 72%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-}
-.topbar-brand { display: flex; align-items: center; gap: 10px; }
 .mark {
     width: 30px; height: 30px; border-radius: 9px 9px 9px 3px;
     background: var(--grad); color: #0a0b0f; display: grid; place-items: center; font-weight: 900;
     box-shadow: 0 8px 20px rgba(124, 92, 255, 0.35);
 }
-.nav { display: flex; align-items: center; gap: 16px; }
-.nav a { color: var(--text-soft); font-size: 0.82rem; letter-spacing: 0.04em; }
-.nav a:hover { color: var(--text); }
-
-/* 顶栏内的语言按钮：与 qr-art 一致（非 fixed，覆盖 3D 页的 fixed 规则） */
-.topbar .lang-toggle {
-    position: static;
-    min-width: 40px; height: 36px; padding: 0 10px; border-radius: 10px;
-    border: 1px solid var(--border); background: var(--surface); color: var(--text-soft);
-    font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em;
-    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-}
-.topbar .lang-toggle:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); }
 
 /* 左侧作品导航栏 */
 :root { --rail-w: 236px; }
@@ -275,13 +250,30 @@ p {
     z-index: 1;
     min-height: 100vh;
     box-sizing: border-box;
-    padding: 36px 20px 56px;
+    /* 顶部留出宇宙导航条的固定高度 */
+    padding: 64px 20px 56px;
     background:
         radial-gradient(ellipse at 50% -10%, #141d33 0%, var(--bg-2) 55%, var(--bg) 100%);
     color: var(--text);
     font-family: var(--font-body);
 }
-.home-header { text-align: center; margin-bottom: 40px; }
+.home-header { position: relative; text-align: center; margin-bottom: 40px; }
+/* 标题区右侧操作：语言切换（移动端含侧栏入口） */
+.home-actions {
+    position: absolute; top: 0; right: 0;
+    display: flex; align-items: center; gap: 10px;
+}
+.home-actions .lang-toggle {
+    position: static;
+    min-width: 40px; height: 36px; padding: 0 10px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-soft);
+    font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em;
+    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+.home-actions .lang-toggle:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); }
+@media (max-width: 860px) {
+    .home-actions { position: static; justify-content: flex-end; margin-bottom: 16px; }
+}
 .home-header h1 {
     font-family: var(--font-display);
     font-size: clamp(26px, 4vw, 44px);
@@ -761,9 +753,9 @@ html:lang(en) #gui-container .dg.main.closed .close-button.localized::after { co
     backdrop-filter: blur(6px);
     font-family: var(--font-body);
 }
-/* 主页有顶栏（70px）与左侧栏，宇宙导航条需下移并让出侧栏宽度 */
+/* 主页无顶栏，宇宙导航条贴顶，仅让出左侧栏宽度 */
 body.home-page .universe-nav {
-    top: 82px;
+    top: 12px;
     left: calc(var(--rail-w) + 8px);
     right: 12px;
 }

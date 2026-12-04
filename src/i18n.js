@@ -495,10 +495,10 @@ function mountLangToggle() {
   btn.title = t('langTitle');
   btn.setAttribute('aria-label', t('langTitle'));
   btn.onclick = () => setLang(isEn() ? 'zh' : 'en');
-  // 主页有顶栏：语言按钮挂进顶栏 .nav，与参考站一致；
-  // 3D 页无顶栏，保持 fixed 右上角。
-  const nav = document.querySelector('.topbar .nav');
-  if (nav) nav.appendChild(btn);
+  // 主页无顶栏：语言按钮挂进标题区右侧 .home-actions；
+  // 3D 页无此容器，保持 fixed 右上角。
+  const host = document.querySelector('.home-actions');
+  if (host) host.appendChild(btn);
   else document.body.appendChild(btn);
 }
 
