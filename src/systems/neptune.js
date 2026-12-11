@@ -1,6 +1,7 @@
 import neptuneMap from '/images/neptune.jpg';
 import { starfield } from './shared.js';
 import { mk } from './mk.js';
+import { generateMoons } from './extended-moons.js';
 
 /**
  * 海王星系统：全部 14 颗已确认卫星都画上了。
@@ -132,5 +133,6 @@ export default {
       orbit: { showLine: true, opacity: 0.22, color: 0xa0b0c0 }, cameraOffset: 6,
       info: { 平均半径: '30 km', 轨道半长轴: '49,897,800 km', 偏心率: '0.455', 轨道倾角: '128.4°（逆行）', 公转周期: '9,805 天', 简介: '已知距海王星最远的卫星（近 5,000 万 km，接近希尔球边缘），绕一圈要 26.8 年。' },
     }),
+    ...generateMoons('neptune'),
   ],
 };

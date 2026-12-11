@@ -2,6 +2,7 @@ import saturnMap from '/images/saturnmap.jpg';
 import saturnRing from '/images/saturn_ring.png';
 import { starfield } from './shared.js';
 import { mk } from './mk.js';
+import { generateMoons } from './extended-moons.js';
 
 /**
  * 土星系统：16 颗卫星。
@@ -143,5 +144,6 @@ export default {
       orbit: { showLine: true, opacity: 0.3, color: 0xb0a0c0 }, cameraOffset: 10,
       info: { 平均半径: '106.5 km', 轨道半长轴: '12,929,400 km', 偏心率: '0.164', 轨道倾角: '151.78°（逆行）', 公转周期: '550.30 天', 简介: '最大的土星不规则卫星，逆行且几乎垂直——它很可能来自柯伊伯带，被土星捕获。' },
     }),
+    ...generateMoons('saturn'),
   ],
 };

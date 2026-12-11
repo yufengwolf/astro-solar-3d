@@ -1,4 +1,19 @@
 import { REAL } from '../data/bodies-real.js';
+import { EXTENDED_MOONS } from '../data/moons-extended.js';
+
+// 扩展卫星（JPL 全量）与核心 REAL 合并为一个查找表，
+// 让 mk() 对两类天体一视同仁。核心表优先，扩展表补齐。
+const ALL_REAL = { ...REAL };
+for (const m of EXTENDED_MOONS) {
+  if (!ALL_REAL[m.id]) {
+    ALL_REAL[m.id] = {
+      radiusKm: m.radiusKm,
+      rotationHours: m.rotationHours ?? 0,
+      axialTilt: 0,
+      orbit: { ...m.orbit },
+    };
+  }
+}
 
 /**
  * 用真实物理参数生成一个天体定义。
@@ -9,7 +24,7 @@ import { REAL } from '../data/bodies-real.js';
  * 若不声明 noOrbit，就会带着 1 AU 量级的半长轴绕原点公转，整个系统飞出画面。
  */
 export function mk(id, name, opts = {}) {
-  const r = REAL[id];
+  const r = ALL_REAL[id];
   if (!r) throw new Error(`未知天体: ${id}`);
 
   const base = {

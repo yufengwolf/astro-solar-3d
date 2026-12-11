@@ -5,6 +5,7 @@ import ganymedeMap from '/images/jupiterGanymede.jpg';
 import callistoMap from '/images/jupiterCallisto.jpg';
 import { starfield } from './shared.js';
 import { mk } from './mk.js';
+import { generateMoons } from './extended-moons.js';
 
 /**
  * 木星系统：17 颗卫星。
@@ -165,5 +166,6 @@ export default {
       orbit: { showLine: true, opacity: 0.25, color: 0xc0a890 }, cameraOffset: 6,
       info: { 平均半径: '19 km', 轨道半长轴: '23,679,300 km', 偏心率: '0.262', 轨道倾角: '157.3°（逆行）', 公转周期: '744.60 天', 简介: '周期最长的主要木星卫星之一，会因太阳引力摄动在共振态之间反复切换。' },
     }),
+    ...generateMoons('jupiter'),
   ],
 };

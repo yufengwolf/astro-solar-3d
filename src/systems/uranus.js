@@ -2,6 +2,7 @@ import uranusMap from '/images/uranus.jpg';
 import uranusRing from '/images/uranus_ring.png';
 import { starfield } from './shared.js';
 import { mk } from './mk.js';
+import { generateMoons } from './extended-moons.js';
 
 /**
  * 天王星系统：15 颗卫星（5 大卫星 + Puck + 9 颗不规则卫星）。
@@ -128,5 +129,6 @@ export default {
       orbit: { showLine: true, opacity: 0.22, color: 0xb0a8c0 }, cameraOffset: 6,
       info: { 平均半径: '10 km', 轨道半长轴: '20,421,400 km', 偏心率: '0.395', 轨道倾角: '169.2°（逆行）', 公转周期: '2,788 天', 简介: '已知距天王星最远的卫星，轨道周期超过 7.6 年。' },
     }),
+    ...generateMoons('uranus'),
   ],
 };
