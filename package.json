@@ -51,6 +51,8 @@
     "check:deep": "node scripts/check-deep.mjs",
     "check:warp": "node scripts/check-warp.mjs",
     "check:planet-elements": "node scripts/check-planet-elements.mjs",
+    "check:orbit-elements": "node scripts/check-orbit-elements.mjs",
+    "check:orbit-elements-browser": "node scripts/check-orbit-elements-browser.mjs",
     "check:warp:browser": "node scripts/check-warp-browser.mjs",
     "check:warp:crosspage": "node scripts/check-warp-cross-page.mjs",
     "check:level-nav-warp": "node scripts/check-level-nav-warp-browser.mjs",

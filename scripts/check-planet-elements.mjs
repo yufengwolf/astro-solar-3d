@@ -6,7 +6,8 @@
  *  2. node=Ω、argPeri=ϖ−Ω、M0=L−ϖ 与 JPL 表换算一致；
  *  3. mk() 不再把 node 强制归零，且 opts.orbit 显示项仍可覆写；
  *  4. 渲染层 bodies.js 支持 node/inc/argPeri 变换链、main.js 用 M0 求初始相位；
- *  5. 矮行星/彗星/卫星不受影响（node 缺省 0，无 argPeri 的仍正常）。
+ *  5. 矮行星/彗星/卫星也有完整六根数（见 check-orbit-elements.mjs 详检）；
+ *     mk() 透传这些权威值（solar.js 不再硬编码覆盖 node/M0）。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -79,15 +80,17 @@ assert.match(mainSrc, /d\.orbit\.M0\s*\?\?\s*0/, 'main.js 未用 M0 求初始相
 const mkSrc = read('src/systems/mk.js');
 assert.ok(!/\.\.\.r\.orbit[^}]*,\s*node:\s*0/.test(mkSrc), 'mk.js 仍把 node:0 放在 ...r.orbit 之后覆盖');
 
-console.log('== 5. 其它天体不受影响 ==');
+console.log('== 5. 矮行星/彗星/卫星六根数经 mk() 透传 ==');
 for (const id of ['ceres', 'eris', 'halley', 'moon', 'io', 'titan']) {
+  const o = REAL[id].orbit;
   const def = mk(id, id);
-  assert.equal(def.orbit.node ?? 0, 0, `${id} 不应有 node`);
-  assert.equal(def.orbit.argPeri, undefined, `${id} 不应有 argPeri`);
+  assert.equal(def.orbit.node, o.node, `${id}.node 未透传`);
+  assert.equal(def.orbit.argPeri, o.argPeri, `${id}.argPeri 未透传`);
+  assert.equal(def.orbit.M0, o.M0, `${id}.M0 未透传`);
 }
-// 彗星自定义 node/M0 仍有效（solar.js 显式传入）
+// solar.js 停止硬编码 node/M0，避免覆盖 bodies-real.js 的权威值
 const halleySrc = read('src/systems/solar.js');
-assert.match(halleySrc, /node:\s*90,\s*M0:/, '哈雷彗星自定义 node/M0 丢失');
+assert.ok(!/node:\s*\d+,\s*M0:/.test(halleySrc), 'solar.js 仍有硬编码 node/M0 覆盖权威值');
 
 console.log('== 6. 数据源注释 ==');
 const realSrc = read('src/data/bodies-real.js');
