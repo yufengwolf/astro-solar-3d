@@ -434,10 +434,9 @@ function makeDistantGalaxy(def) {
  * @param {object} system
  * @param {THREE.PerspectiveCamera} camera 只读用 fov
  * @param {string} [frameTo] 覆盖 system.camera.frameTo
- * @param {object} [view] 视角预设，可用 view.cameraDir 覆盖默认斜视机位
  * @returns {{pos: THREE.Vector3, target: THREE.Vector3, maxDistance: number}}
  */
-function cameraPose(system, camera, frameTo, view = null) {
+function cameraPose(system, camera, frameTo) {
   const cam = system.camera ?? {};
   const radius = frameRadius(system, frameTo);
 
@@ -451,9 +450,9 @@ function cameraPose(system, camera, frameTo, view = null) {
     };
   }
 
-  // 视角预设可指定俯视机位（略偏 7°，避免与 OrbitControls 的 up 向量共线）。
-  // 群组分视图靠它把同一群的轨道摊成同心环，而不是在斜视下叠成一团。
-  const dir = new THREE.Vector3(...(view?.cameraDir ?? cam.position ?? [0, 0.45, 1]));
+  // 统一用系统默认倾斜机位（cam.position，约 23° 倾角），保留立体纵深感。
+  // 视角预设只切换取景范围 frameTo，不再指定机位方向。
+  const dir = new THREE.Vector3(...(cam.position ?? [0, 0.45, 1]));
   if (dir.lengthSq() === 0) dir.set(0, 0.45, 1);
   dir.normalize();
 
@@ -2360,7 +2359,7 @@ export function start(system) {
   let flying = false;
   function applyView(idx) {
     stopFollow();
-    const pose = cameraPose(system, camera, views[idx].frameTo, views[idx]);
+    const pose = cameraPose(system, camera, views[idx].frameTo);
     controls.minDistance = Math.max(0.05, system.bodies[0].size * 0.3);
     controls.maxDistance = pose.maxDistance;
     homePosition = pose.pos.toArray();

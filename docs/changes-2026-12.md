@@ -172,3 +172,18 @@
 - `scripts/check-moon-orbit-labels-browser.mjs`：B 组断言改为"切视角后轨道线全部可见"；C+D 改为"全景显示卫星名字 ≥20、引线准确"，新增 C2"换视角名字集合不同"；新增 E 组验证进入/返回弹窗、"停留不跳页"、"本次不再提示"静音。
 
 **验证**：`npm run build` 通过；`check:moon-orbit-labels` **42/42**（含 E 组 9 项弹窗验证）；静态自检 extended-moons/orbit-elements/deeplinks/orbits/stars 全过。真实截图确认：木星全景 79 个卫星名紧贴光点、不重叠、引线短而准；确认弹窗居中、文案清晰。
+
+---
+
+## 10. 卫星视图改回默认倾斜机位（去俯视）
+
+**问题**：用户反馈上一版的俯视分组视图"没有立体感"，卫星视野应使用系统默认的倾斜主视角（约 23° 倾角），保持行星球体与轨道面的透视纵深。
+
+**改动**：
+- `src/systems/{jupiter,saturn,uranus,neptune}.js`：所有视图移除 `cameraDir: TOP_VIEW`（连同已失效的 `orbitGroup` 字段），不再强制俯拍；标签去掉"（俯视）"字样，改回原名；`import` 去掉 `TOP_VIEW`。视图现在**只切取景范围 frameTo**，机位方向统一用各系统 `camera.position = [0, 0.42, 1]`。
+- `src/main.js`：`cameraPose()` 删除 `view` 参数与 `cameraDir` 覆盖分支，恢复单一倾斜机位；`applyView()` 相应不再传 view。
+- `src/systems/shared.js`：删除 `TOP_VIEW` 常量及其注释。
+- `src/i18n.js`：移除俯视版英文名，补齐新群名（希玛利亚群/逆行不规则群/全部卫星/因纽特群/北欧群/北欧逆行群/远距不规则群）的英文映射。
+- `scripts/check-moon-orbit-labels-browser.mjs` B 组：期望方向从 `TOP_VIEW` 改为默认倾斜 `[0, 0.42, 1]`，断言"相机落在默认倾斜机位"，其余（轨道全显、名字贴体、弹窗）不变。
+
+**验证**：`npm run build` 通过；`check:moon-orbit-labels` **42/42**（B 组 16 项倾斜机位/轨道全显，C+D 名字贴体，C2 换视角，E 弹窗）；静态自检 extended-moons/orbit-elements/deeplinks/orbits/stars 全过。真实截图确认：土星北欧群与木星全景均呈椭圆透视、有立体纵深，名字大量显示且紧贴光点。

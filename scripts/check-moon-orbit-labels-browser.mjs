@@ -1,10 +1,10 @@
 /**
- * 卫星轨道线 / 俯视分组视图 / 标签 LOD 与引线验证（真实 Chrome CDP）。
- * 覆盖 A-D 四项：
+ * 卫星轨道线 / 分组视图 / 名字贴体与引线验证（真实 Chrome CDP）。
+ * 覆盖 A-E 五项：
  *   A. 四颗巨行星的每颗卫星都有可见轨道线（按群透明度，不再只画内卫星）；
- *   B. ?view= 切换到俯视机位，相机方向接近 TOP_VIEW 且 frameTo 存在；
- *   C. 全景档占屏过小的卫星不再挂名字，聚焦后名字重新出现；
- *   D. 每条可见引线终点都落在对应天体的真实屏幕点附近（不再是水平短线）。
+ *   B. ?view= 只切取景范围，相机保持默认倾斜机位（约 23°，有立体感），轨道线全显；
+ *   C+D. 全景档大量标名、引线终点落在天体真实屏幕点附近、换视角显示不同名字；
+ *   E. 跨层进出的确认弹窗（进入 / 返回 / 停留 / 本次不再提示）。
  */
 const CDP = 'http://127.0.0.1:9222';
 const BASE = 'http://127.0.0.1:8123';
@@ -123,9 +123,9 @@ for (const [page, minBodies] of [['jupiter', 110], ['saturn', 280], ['uranus', 2
   await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
 }
 
-// B. 俯视机位（每颗巨行星各测一个群组分视图）——视图只切机位，轨道线必须全部保留
-console.log('\n=== B. 俯视 / 群组分视图（轨道线全显）===');
-const EXPECT = [0.05, 1, 0.12];
+// B. 默认倾斜机位（每颗巨行星各测一个群组分视图）——视图只切取景，机位恒定、轨道线全显
+console.log('\n=== B. 默认倾斜机位 / 群组分视图（轨道线全显）===');
+const EXPECT = [0, 0.42, 1]; // 各卫星系统 camera.position，约 23° 倾角
 const normExp = EXPECT.map(x => x / Math.hypot(...EXPECT));
 for (const [page, view] of [
   ['jupiter', 'retro'], ['saturn', 'norse'],
@@ -135,7 +135,7 @@ for (const [page, view] of [
   const r = await tab.send('Runtime.evaluate', { expression: EVAL_CAMERA, returnByValue: true });
   const d = JSON.parse(r.result.value || '{}');
   const angle = d.dir ? Math.acos(Math.min(1, Math.max(-1, dot(d.dir, normExp)))) * 180 / Math.PI : 999;
-  check(`${page} ?view=${view} 相机落在俯视机位`, angle < 2, `angle=${angle.toFixed(2)}° ${JSON.stringify(d)}`);
+  check(`${page} ?view=${view} 相机落在默认倾斜机位`, angle < 2, `angle=${angle.toFixed(2)}° ${JSON.stringify(d)}`);
   check(`${page} ?view=${view} 相机距离有限`, Number.isFinite(d.dist) && d.dist > 0, String(d.dist));
   const lr = await tab.send('Runtime.evaluate', { expression: EVAL_VISIBLE_LINES, returnByValue: true });
   const lines = JSON.parse(lr.result.value || '{}');

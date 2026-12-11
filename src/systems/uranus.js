@@ -1,6 +1,6 @@
 import uranusMap from '/images/uranus.jpg';
 import uranusRing from '/images/uranus_ring.png';
-import { starfield, TOP_VIEW } from './shared.js';
+import { starfield } from './shared.js';
 import { mk } from './mk.js';
 import { generateMoons } from './extended-moons.js';
 
@@ -27,10 +27,10 @@ export default {
   timeScale: 0.5,
   camera: { position: [0, 0.42, 1], target: [0, 0, 0], frameTo: 'oberon' },
   views: [
-    { id: 'major', label: '五大卫星（俯视）', frameTo: 'oberon', cameraDir: TOP_VIEW },
-    { id: 'nearIrr', label: '不规则·近群（俯视）', frameTo: 'trinculo', cameraDir: TOP_VIEW },
-    { id: 'irregular', label: '远距不规则群（俯视）', frameTo: 's-2023-u-1', cameraDir: TOP_VIEW, orbitGroup: '逆行不规则卫星群' },
-    { id: 'all', label: '全部卫星（俯视）', frameTo: 'auto', cameraDir: TOP_VIEW },
+    { id: 'major', label: '五大卫星', frameTo: 'oberon' },
+    { id: 'nearIrr', label: '不规则·近群', frameTo: 'trinculo' },
+    { id: 'irregular', label: '远距不规则群', frameTo: 's-2023-u-1' },
+    { id: 'all', label: '全部卫星', frameTo: 'auto' },
   ],
   scale: {
     radiusRef: 'uranus',
