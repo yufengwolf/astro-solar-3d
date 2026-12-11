@@ -6,7 +6,8 @@
  *   1. 下钻记录了相机边轨迹（起点 / 终点位姿）；
  *   2. 下钻星场强度加速（0→满速）、相机距离缩小；
  *   3. 上浮星场强度减速（满速→0）、相机距离放大；
- *   4. 上浮的放大倍数 = 下钻缩小倍数的倒数（而不是固定 30× 兜底）。
+ *   4. 上浮拉远倍数钳制在 1.5~6 倍（2026-12-12 起）：严格取倒数会跨系统
+ *      过冲到目标页取景距离的几十倍，切页时跳回像反复缩放。
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 
@@ -171,8 +172,8 @@ try {
     `上浮相机拉远（${upDist[0]?.toFixed(2)} → ${upDist[upDist.length - 1]?.toFixed(2)}）`);
   const upRatio = upDist[upDist.length - 1] / upDist[0];
   console.log(`  上浮放大倍数 = ${upRatio.toFixed(2)}（下钻缩小倍数 ${ratio.toFixed(2)}）`);
-  check(Math.abs(upRatio - ratio) / ratio < 0.25,
-    `上浮放大倍数 = 下钻缩小倍数的倒数（误差 ${(Math.abs(upRatio - ratio) / ratio * 100).toFixed(1)}%）`);
+  check(upRatio >= 1.45 && upRatio <= 6.1,
+    `上浮拉远倍数钳制在 1.5~6 倍、不过冲（实测 ${upRatio.toFixed(2)}，下钻倍数 ${ratio.toFixed(2)}）`);
   check(up.navigated, `上浮末帧导航到 ${UP}`);
   check(c.errors.length === 0,
     `无 JS 异常${c.errors.length ? ': ' + c.errors.slice(0, 2).join(' | ') : ''}`);

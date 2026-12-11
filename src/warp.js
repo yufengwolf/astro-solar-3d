@@ -186,7 +186,11 @@ export function createWarp(scene, camera, controls) {
     flyTo: null,           // 飞行终点 { pos, target }（世界坐标）
     flyResolve: null,      // 可选：每帧重算终点的函数，返回 { pos, target }
     direction: 1,          // 跃迁方向：+1 下钻放大 / -1 向上回缩小
+    // 跨页动画在目标页预热完成前慢放，加载越久慢放越久；预热完成恢复正常
+    // 节奏收尾。总时长因此跟着加载时间走，而不是固定播完后干等。
+    loaded: true,
   };
+  const LOAD_PACE = 0.35;
 
   function start(opts = {}) {
     const d = Math.max(0.2, Number(opts.duration) || 5);
@@ -194,6 +198,7 @@ export function createWarp(scene, camera, controls) {
     S.peakAt = clamp01(opts.peakAt ?? CRUISE_END);
     S.intensity = clamp01(opts.intensity ?? 1);
     S.mode = 'warp';
+    S.loaded = true;       // 页内跃迁与加载无关，不慢放
     S.direction = opts.direction ?? 1;
     S.onPeak = opts.onPeak ?? null;
     S.onDone = opts.onDone ?? null;
@@ -212,6 +217,9 @@ export function createWarp(scene, camera, controls) {
     field.update(forwardDir(S.direction) ? 0.0001 : 1, 1 / 60, camera, S.direction);
   }
 
+  /** 目标页预热完成：解除慢放，恢复正常速度走完最后一段。 */
+  function markLoaded() { S.loaded = true; }
+
   function abort() {
     if (!S.active) return;
     S.active = false;
@@ -222,7 +230,11 @@ export function createWarp(scene, camera, controls) {
 
   function update(dtSec) {
     if (!S.active) return;
-    S.t += Math.max(0, Math.min(dtSec, 0.1)) / S.duration;
+    // 目标页还在预热时按 LOAD_PACE 慢放，加载一好立刻恢复正常速度收尾。
+    // 这样动画时长随加载时间伸缩：加载久则一路慢慢拉近/拉远，播完就切页，
+    // 不会"快速播完 → 干等 → 跳变"。
+    const pace = S.loaded ? 1 : LOAD_PACE;
+    S.t += Math.max(0, Math.min(dtSec, 0.1)) * pace / S.duration;
     const t = S.t;
 
     // 页内三段式落定；跨页出场/飞行加速后满速保持到末帧（冲出去不减速）。
@@ -279,6 +291,7 @@ export function createWarp(scene, camera, controls) {
     S.active = true;
     S.t = 0;
     S.mode = 'exit';
+    S.loaded = false;      // 跨页出场：等目标页预热完成后再恢复正常速度
     S.direction = direction;
     S.duration = Math.max(0.2, seconds);
     S.peakAt = 2;              // 出场不切档
@@ -317,6 +330,7 @@ export function createWarp(scene, camera, controls) {
       target: (opts.to.target ?? opts.to.pos).clone(),
     };
     S.flyResolve = opts.resolve ?? null;
+    S.loaded = false;      // 跨页飞行：等目标页预热完成后再恢复正常速度
     S.direction = opts.direction ?? 1;
     S.active = true;
     S.t = 0;
@@ -334,6 +348,8 @@ export function createWarp(scene, camera, controls) {
   activeWarp = {
     pulse,
     flyTo,
+    markLoaded,
+    get active() { return S.active; },
     /** 供 navigateWithWarp 记下本次下钻的起点位姿（飞行起点就是当前位姿）。 */
     getPose: () => ({
       pos: camera.position.clone(),
@@ -358,7 +374,10 @@ export function createWarp(scene, camera, controls) {
     get flying() { return S.active && S.mode === 'fly'; },
     get strength() { return strengthNow(); },
     get state() {
-      return { active: S.active, strength: strengthNow(), t: +S.t.toFixed(3), direction: S.direction };
+      return {
+        active: S.active, strength: strengthNow(), t: +S.t.toFixed(3),
+        direction: S.direction, duration: +S.duration.toFixed(2),
+      };
     },
   };
 }
@@ -376,10 +395,11 @@ export function createWarp(scene, camera, controls) {
 const FLAG = 'astroWarpIn';
 const OUT_MS = 5000;
 
-/** 后台预热目标页资源：HTML 里的 modulepreload / stylesheet 全部 fetch 进缓存。 */
+/** 后台预热目标页资源：HTML 里的 modulepreload / stylesheet 全部 fetch 进缓存。
+ *  返回 Promise，调用方据预热耗时动态调整出场动画时长——加载越久，动画放得越慢。 */
 function prewarm(url) {
-  if (typeof fetch !== 'function') return;
-  fetch(url, { credentials: 'same-origin' })
+  if (typeof fetch !== 'function') return Promise.resolve();
+  return fetch(url, { credentials: 'same-origin' })
     .then((r) => (r.ok ? r.text() : null))
     .then((html) => {
       if (!html) return null;
@@ -417,7 +437,11 @@ export async function navigateWithWarp(url, flyTo, direction = 1, ask = false) {
   }
   if (REDUCED()) { location.href = url; return; }
   try { sessionStorage.setItem(FLAG, '1'); } catch { /* 隐私模式下忽略 */ }
-  prewarm(url);
+  const warm = prewarm(url);
+  // 预热没完成前动画按 LOAD_PACE 慢放：加载越久，镜头拉近/拉远越从容；
+  // 资源就绪立刻恢复正常速度收尾，动画播完即切页，不会播完干等或跳变。
+  // 预热失败也要解除慢放，否则动画会一直拖到 5/0.35≈14 秒。
+  Promise.resolve(warm).finally(() => activeWarp?.markLoaded?.());
   let navigated = false;
   const go = () => {
     if (navigated) return;

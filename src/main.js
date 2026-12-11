@@ -2748,14 +2748,18 @@ export function start(system) {
       const fDir = fp.sub(ft).normalize();
       const tDir = tp.sub(tt).normalize();
       if (fDist > 1e-9 && tDist > 1e-9 && fDir.lengthSq() > 0 && tDir.lengthSq() > 0) {
-        const ratio = Math.max(1.05, Math.min(fDist / tDist, 1e4));
         const curDir = cam.clone().sub(tgt);
         if (curDir.lengthSq() < 1e-12) curDir.set(0, 0.42, 1);
         curDir.normalize();
         // 下钻把 fDir 转到 tDir；倒放把当前视线按同一个旋转的逆转回去。
         const back = new THREE.Quaternion().setFromUnitVectors(tDir, fDir);
         const revDir = curDir.applyQuaternion(back).normalize();
-        const revPos = tgt.clone().addScaledVector(revDir, cam.distanceTo(tgt) * ratio);
+        // 终点距离参考当初下钻起点（父页广角）的 fDist，但限制在当前距离的
+        // 1.5~6 倍：旧轨迹可能记录的是父页放大/偏远视角，直接照搬仍会过冲，
+        // 切页时猛地跳回来，看起来就是反复缩放。
+        const curDist = cam.distanceTo(tgt);
+        const revDist = Math.min(Math.max(fDist, curDist * 1.5), curDist * 6);
+        const revPos = tgt.clone().addScaledVector(revDir, revDist);
         return { to: { pos: revPos, target: tgt } };
       }
     }
@@ -2764,7 +2768,10 @@ export function start(system) {
     const toCam = cam.clone().sub(tgt);
     if (toCam.lengthSq() < 1e-12) toCam.set(0, 0.42, 1);
     toCam.normalize();
-    const far = Math.max(cam.distanceTo(tgt) * 30, controls.maxDistance * 3);
+    // 无轨迹记忆时按当前距离温和拉远 4 倍。不能用 controls.maxDistance：
+    // 卫星系统为了容纳远距不规则卫星，maxDistance 本身就比上层页取景大几倍，
+    // 拿它当终点会再次过冲，切页时跳回来像反复缩放。
+    const far = cam.distanceTo(tgt) * 4;
     return { to: { pos: tgt.clone().addScaledVector(toCam, far), target: tgt } };
   });
 

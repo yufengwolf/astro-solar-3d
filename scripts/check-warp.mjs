@@ -152,8 +152,8 @@ has(warp, /getPose: \(\) => \(\{/, '暴露当前相机位姿供记录');
 has(main, /getReverseEdge/, 'main.js 解析器接入倒放轨迹');
 has(main, /warpPageKey/, '目标 url 归一化：debug/lang 噪声不影响下钻飞行终点匹配');
 has(main, /setFromUnitVectors\(tDir, fDir\)/, '上浮角度旋转 = 下钻旋转的逆');
-has(main, /fDist \/ tDist/, '上浮拉远倍数 = 下钻放大倍数的倒数');
-has(main, /没有下钻记忆[\s\S]*?退化为等比拉远/, '无边轨迹时固定 30× 只作兜底');
+has(main, /revDist[\s\S]*?curDist \* 6/, '上浮终点距离钳制在 1.5~6 倍，避免过冲后反复缩放');
+has(main, /没有下钻记忆[\s\S]*?cam\.distanceTo\(tgt\) \* 4/, '无边轨迹时温和拉远 4× 兜底');
 
 console.log(`\n=== 汇总：${bad === 0 ? '全部通过' : bad + ' 项失败'} ===`);
 process.exit(bad ? 1 : 0);
