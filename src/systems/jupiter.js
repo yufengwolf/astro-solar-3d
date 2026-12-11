@@ -3,7 +3,7 @@ import ioMap from '/images/jupiterIo.jpg';
 import europaMap from '/images/jupiterEuropa.jpg';
 import ganymedeMap from '/images/jupiterGanymede.jpg';
 import callistoMap from '/images/jupiterCallisto.jpg';
-import { starfield } from './shared.js';
+import { starfield, TOP_VIEW } from './shared.js';
 import { mk } from './mk.js';
 import { generateMoons } from './extended-moons.js';
 
@@ -32,10 +32,11 @@ export default {
   timeScale: 0.2,
   camera: { position: [0, 0.42, 1], target: [0, 0, 0], frameTo: 'callisto' },
   views: [
-    { id: 'inner', label: '内卫星', frameTo: 'thebe' },
-    { id: 'galilean', label: '伽利略卫星', frameTo: 'callisto' },
-    { id: 'regular', label: '+希玛利亚群', frameTo: 'elara' },
-    { id: 'all', label: '+远距不规则卫星', frameTo: 'auto' },
+    { id: 'inner', label: '内卫星（俯视）', frameTo: 'thebe', cameraDir: TOP_VIEW },
+    { id: 'galilean', label: '伽利略卫星（俯视）', frameTo: 'callisto', cameraDir: TOP_VIEW },
+    { id: 'regular', label: '希玛利亚群（俯视）', frameTo: 'elara', cameraDir: TOP_VIEW, orbitGroup: '希玛利亚群' },
+    { id: 'retro', label: '逆行不规则群（俯视）', frameTo: 'kore', cameraDir: TOP_VIEW, orbitGroup: '逆行不规则卫星群' },
+    { id: 'all', label: '全部卫星（俯视）', frameTo: 'auto', cameraDir: TOP_VIEW },
   ],
   scale: {
     radiusRef: 'jupiter',

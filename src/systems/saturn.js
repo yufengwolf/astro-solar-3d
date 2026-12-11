@@ -1,6 +1,6 @@
 import saturnMap from '/images/saturnmap.jpg';
 import saturnRing from '/images/saturn_ring.png';
-import { starfield } from './shared.js';
+import { starfield, TOP_VIEW } from './shared.js';
 import { mk } from './mk.js';
 import { generateMoons } from './extended-moons.js';
 
@@ -34,10 +34,13 @@ export default {
   timeScale: 0.5,
   camera: { position: [0, 0.42, 1], target: [0, 0, 0], frameTo: 'titan' },
   views: [
-    { id: 'shepherd', label: '牧羊犬·中层卫星', frameTo: 'rhea' },
-    { id: 'major', label: '主卫星（至土卫六）', frameTo: 'titan' },
-    { id: 'iapetus', label: '至土卫八', frameTo: 'iapetus' },
-    { id: 'all', label: '+逆行的土卫九', frameTo: 'auto' },
+    { id: 'shepherd', label: '牧羊犬·中层卫星（俯视）', frameTo: 'rhea', cameraDir: TOP_VIEW },
+    { id: 'major', label: '主卫星（至土卫六，俯视）', frameTo: 'titan', cameraDir: TOP_VIEW },
+    { id: 'iapetus', label: '至土卫八（俯视）', frameTo: 'iapetus', cameraDir: TOP_VIEW },
+    { id: 'inuit', label: '因纽特群（俯视）', frameTo: 's-2023-s-6', cameraDir: TOP_VIEW, orbitGroup: '因纽特群' },
+    { id: 'norse', label: '北欧群（俯视）', frameTo: 's-2004-s-24', cameraDir: TOP_VIEW, orbitGroup: '北欧群' },
+    { id: 'retro', label: '北欧逆行群（俯视）', frameTo: 's-2020-s-44', cameraDir: TOP_VIEW, orbitGroup: '北欧逆行群' },
+    { id: 'all', label: '全部卫星（俯视）', frameTo: 'auto', cameraDir: TOP_VIEW },
   ],
   scale: {
     radiusRef: 'saturn',

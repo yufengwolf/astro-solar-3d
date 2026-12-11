@@ -433,9 +433,10 @@ function makeDistantGalaxy(def) {
  * @param {object} system
  * @param {THREE.PerspectiveCamera} camera 只读用 fov
  * @param {string} [frameTo] 覆盖 system.camera.frameTo
+ * @param {object} [view] 视角预设，可用 view.cameraDir 覆盖默认斜视机位
  * @returns {{pos: THREE.Vector3, target: THREE.Vector3, maxDistance: number}}
  */
-function cameraPose(system, camera, frameTo) {
+function cameraPose(system, camera, frameTo, view = null) {
   const cam = system.camera ?? {};
   const radius = frameRadius(system, frameTo);
 
@@ -449,7 +450,9 @@ function cameraPose(system, camera, frameTo) {
     };
   }
 
-  const dir = new THREE.Vector3(...(cam.position ?? [0, 0.45, 1]));
+  // 视角预设可指定俯视机位（略偏 7°，避免与 OrbitControls 的 up 向量共线）。
+  // 群组分视图靠它把同一群的轨道摊成同心环，而不是在斜视下叠成一团。
+  const dir = new THREE.Vector3(...(view?.cameraDir ?? cam.position ?? [0, 0.45, 1]));
   if (dir.lengthSq() === 0) dir.set(0, 0.45, 1);
   dir.normalize();
 
@@ -1339,11 +1342,15 @@ export function start(system) {
   // 左侧菜单选中高亮
   const navRows = new Map();
   const navGroups = new Map();   // 分组标题 → DOM，切档时整组为空就隐藏
-  const labelRows = new Map();   // 天体名字标签：id → { el, node, w, h }
+  const labelRows = new Map();   // 天体名字标签：id → { el, line, node, w, h }
   let labelLayer = null;
+  let leadLayer = null;          // 引线 SVG：与标签一一对应，画到天体真实屏幕点
   function highlightNav(id) {
     for (const [rid, row] of navRows) row.classList.toggle('active', rid === id);
-    for (const [rid, row] of labelRows) row.el.classList.toggle('active', rid === id);
+    for (const [rid, row] of labelRows) {
+      row.el.classList.toggle('active', rid === id);
+      row.line.classList.toggle('active', rid === id);
+    }
   }
 
   // ---------- 比例尺分档（仅银河系页启用）----------
@@ -2341,13 +2348,24 @@ export function start(system) {
     if (TIERS) tierFocus.copy(_followPos); // 滚轮切档时焦点不退回静态原点
   }
 
+  // 群组分视图：只留下该群的轨道线。全量 390 条线同时画出来会叠成蛛网，
+  // 即使按群压低透明度也看不出结构；按群收窄后，俯视图里就是一圈清晰的轨道族。
+  // 天体点本身不隐藏，避免"切个视角天体就消失"的错觉。
+  function applyOrbitGroupFilter(group = null) {
+    for (const n of nodes) {
+      if (!n.orbitLine) continue;
+      n.orbitLine.visible = !group || n.def?.orbit?.group === group;
+    }
+  }
+
   // 视角切换：飞向新位姿，同时更新"返回基准点"，保证关闭信息卡后回到当前视角
   const flyPos = new THREE.Vector3();
   const flyTarget = new THREE.Vector3();
   let flying = false;
   function applyView(idx) {
     stopFollow();
-    const pose = cameraPose(system, camera, views[idx].frameTo);
+    applyOrbitGroupFilter(views[idx].orbitGroup ?? null);
+    const pose = cameraPose(system, camera, views[idx].frameTo, views[idx]);
     controls.minDistance = Math.max(0.05, system.bodies[0].size * 0.3);
     controls.maxDistance = pose.maxDistance;
     homePosition = pose.pos.toArray();
@@ -2847,6 +2865,9 @@ export function start(system) {
   // CSS2DRenderer：能同时跟随轨道运动 / 档位可见性，做屏幕空间避让，
   // 也不必和 composer 后处理抢渲染层。
   function buildBodyLabels() {
+    leadLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    leadLayer.id = 'bodyLabelLeads';
+    document.body.appendChild(leadLayer);
     labelLayer = document.createElement('div');
     labelLayer.id = 'bodyLabels';
     document.body.appendChild(labelLayer);
@@ -2878,6 +2899,10 @@ export function start(system) {
       el.appendChild(dot);
       el.appendChild(text);
       labelLayer.appendChild(el);
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('class', 'bl-lead');
+      line.style.display = 'none';
+      leadLayer.appendChild(line);
       // 宽度按中英文字符估算，用于避让；不读 offsetWidth，避免每帧强制回流
       const est = (s) => [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 12 : 7), 0);
       const w = Math.max(est(short), note ? est(note) * 0.82 : 0) + 26;
@@ -2889,7 +2914,7 @@ export function start(system) {
       const weight = central ? -1
         : (type === 'nebula' || type === 'cluster' || type === 'blackhole') ? 0
         : type === 'star' ? 2 : 1;
-      labelRows.set(id, { el, node, w, h: note ? 30 : 18, weight });
+      labelRows.set(id, { el, line, node, w, h: note ? 30 : 18, weight });
     };
 
     for (const [id, node] of byId) add(id, node, node.def);
@@ -2902,8 +2927,15 @@ export function start(system) {
   }
 
   const _labelV = new THREE.Vector3();
+  // 非银河系页：球体占屏半径小于 1.2px 时不再标名。此时天体本身还不到一个像素，
+  // 名字却被避让推到几十像素外，看起来就是「名字不跟天体走」。放大后自然恢复。
+  const LABEL_MIN_PX = 1.2;
   function updateLabels() {
     if (!labelLayer) return;
+    const hide = (row) => {
+      row.el.style.display = 'none';
+      row.line.style.display = 'none';
+    };
     // renderer 要到 composer.render() 才刷新 matrixWorldInverse；这里在渲染前
     // 投影，必须自己刷一次，否则标签永远慢一帧、拖动时会甩在天体后面。
     camera.updateMatrixWorld();
@@ -2915,42 +2947,41 @@ export function start(system) {
     for (const [id, row] of labelRows) {
       const n = row.node;
       // updateTierVisibility 会把不匹配档位的 group 整体隐藏，标签跟着收起
-      if (n.group && !n.group.visible) { row.el.style.display = 'none'; continue; }
+      if (n.group && !n.group.visible) { hide(row); continue; }
       // 必须投影「天体本体」而不是 group：group 是轨道 pivot，公转时位置由
       // n.mesh.position / n.model.position 更新，group 本身一直停在原点附近。
-      // 早先用 group.getWorldPosition() 会让所有行星标签叠在画面中心，
-      // 再被贪心避让互相吃掉，只剩太阳一个。
       const obj = n.mesh || n.model || n.anchor || n.group;
       obj.getWorldPosition(_labelV);
       const dCam = _labelV.distanceTo(camera.position);
       _labelV.project(camera);
       if (_labelV.z > 1 || _labelV.z < -1 ||
           Math.abs(_labelV.x) > 1.05 || Math.abs(_labelV.y) > 1.05) {
-        row.el.style.display = 'none';
+        hide(row);
         continue;
       }
-      // 银河系天体用示意光晕直径 glowSize（随档位缩放，占屏 ~4px→45px）；
-      // 太阳系/卫星系统没有 glowSize，用真实球体半径 def.size（SphereGeometry(1)
-      // 被 scale 成 size），太阳 18 单位、木卫一 0.45 单位，差距正好按透视体现。
-      // 按它的占屏半径把标签推到球体外面，否则文字压在球上根本读不清。
+      // 银河系天体用示意光晕直径 glowSize；太阳系/卫星系统用真实球体半径 def.size。
+      // 按占屏半径把标签推到球体外面，同时用它做「太小就收起名字」的 LOD。
       const baseR = n.def?.glowSize ?? n.def?.size ?? 0.4;
       const worldR = TIERS ? baseR * f * 0.5 : baseR;
       const pxR = dCam > 0 ? (worldR / (dCam * tanHalf)) * (H * 0.5) : 0;
-      // 深空天体被点亮时是一张 ~90px 的星云/星团图，彗星也有比核大得多的彗发，
-      // 这些"示意物"都比本体球大，标签要按它们外移。
+      // 深空展示物 / 彗发比核大得多：即使核不到 1px，这个"示意物"仍值得标名。
       const sc = deepSkyShowcases.get(id);
       const showcaseR = sc && sc.visible ? 46 : (n.def?.comet ? 24 : 0);
-      const off = Math.max(12, Math.min(72, Math.max(pxR, showcaseR) + 10));
-      // 背景锚点（默认太阳）的标签要抢在普通背景星之前放置：一堆远处天体
-      // 挤在焦点附近时，贪心避让很容易把「太阳」这个名字吃掉，而它正是
-      // 说明「百光年外的天体仍在同一画面」最直观的那一个。
       const isAnchor = !!closeup && id === 'sun'
         && closeup.backdrops[closeup.backdropIndex]?.ids.includes('sun');
+      const keep = id === selected?.id || id === 'sun' || isAnchor || !!n.def?.labelAlways
+        || (!TIERS && !n.def?.orbit && !n.def?.parent);
+      if (!TIERS && !keep && showcaseR === 0 && pxR < LABEL_MIN_PX) {
+        hide(row);
+        continue;
+      }
+      const bodyX = (_labelV.x * 0.5 + 0.5) * W;
+      const bodyY = (-_labelV.y * 0.5 + 0.5) * H;
+      const off = Math.max(10, Math.min(48, Math.max(pxR, showcaseR) + 8));
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
-        row, off,
-        sx: (_labelV.x * 0.5 + 0.5) * W,
-        sy: (-_labelV.y * 0.5 + 0.5) * H - 9,
+        row, off, pxR, bodyX, bodyY,
+        sy: bodyY - 9,
         pri: id === selected?.id ? -1 : (isAnchor ? -0.5 : 0),
       });
     }
@@ -2972,10 +3003,9 @@ export function start(system) {
       placed.push({ x1: r.left - 4, y1: r.top - 2, x2: r.right + 4, y2: r.bottom + 2 });
     }
     for (const it of items) {
-      const { row, sx, sy, off } = it;
+      const { row, off, pxR, bodyX, bodyY, sy } = it;
       // 一个位置放不下就换位置，而不是直接把名字丢掉：内行星 / 内卫星群
       // 在投影上本来就挤成一团，只给一次机会会隐藏掉大半标签。
-      // 优先右侧（引线朝左），再上下错开，最后翻到左侧（引线朝右）。
       const dxR = off, dxL = -off - row.w;
       const cands = [
         [dxR, 0], [dxR, -17], [dxR, 17],
@@ -2983,19 +3013,32 @@ export function start(system) {
       ];
       let put = null;
       for (const [dx, dy] of cands) {
-        const x = sx + dx, y = sy + dy;
+        const x = bodyX + dx, y = sy + dy;
         if (x < -40 || x + row.w > W - 8 || y < 4 || y + row.h > H - 8) continue;
         const box = { x1: x, y1: y, x2: x + row.w, y2: y + row.h };
         const clash = placed.some((p) =>
           box.x1 < p.x2 + 4 && box.x2 + 4 > p.x1 && box.y1 < p.y2 + 2 && box.y2 + 2 > p.y1);
         if (!clash) { put = { x, y, box, flip: dx < 0 }; break; }
       }
-      if (!put) { row.el.style.display = 'none'; continue; }
+      if (!put) { hide(row); continue; }
       placed.push(put.box);
       row.el.style.display = '';
       row.el.classList.toggle('flip', put.flip);
-      row.el.style.setProperty('--lead', Math.max(6, Math.round(off - 3)) + 'px');
       row.el.style.transform = `translate(${Math.round(put.x)}px, ${Math.round(put.y)}px)`;
+      // 引线从标签边缘画到天体真实屏幕点。标签被避让上下错开时，这条线
+      // 仍然指向天体；终点在球体边缘收住，不穿进球面。
+      const midX = put.x + row.w * 0.5;
+      const ex = bodyX >= midX ? put.x + row.w : put.x;
+      const ey = Math.max(put.y + 3, Math.min(put.y + row.h - 3, bodyY));
+      const dx = bodyX - ex, dy = bodyY - ey;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) { row.line.style.display = 'none'; continue; }
+      const k = Math.max(0, (len - Math.min(pxR, 10)) / len);
+      row.line.setAttribute('x1', ex.toFixed(1));
+      row.line.setAttribute('y1', ey.toFixed(1));
+      row.line.setAttribute('x2', (ex + dx * k).toFixed(1));
+      row.line.setAttribute('y2', (ey + dy * k).toFixed(1));
+      row.line.style.display = '';
     }
   }
 

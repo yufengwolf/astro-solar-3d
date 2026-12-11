@@ -131,3 +131,28 @@
 **数据边界**：数据源收录到 S/2019，2025 年新确认的 128 颗土星卫星无轨道数据未纳入；S/2009 S 1 无平均轨道未纳入。故为"对齐 JPL 全量已追踪"，非"对齐 IAU 421"。
 
 **验证**：`check-extended-moons.mjs` 5471 断言全过；浏览器四页 16/16（可见天体 木 116 / 土 293 / 天 30 / 海 17，原有天体保留、无 JS 异常）；截图确认画面正常。全量静态 check + build 全绿。
+
+---
+
+## 8. 390 颗卫星的轨道线、俯视分组视图与标签 LOD（本次未提交）
+
+**问题**：用户反馈三点：①新增卫星"只有名字和天体"，看不到轨道；②卫星数量暴涨后缺少合适视角；③天体名字不紧挨天体，缩小到一定程度就错位、距离很远。
+
+**根因**：
+- `extended-moons.js` 写死 `showLine = aKm < 2,000,000`，新增木星 98 颗最近也在 1110 万 km 外，轨道线 0 条；土星 276 颗仅 9 条，海王星 2 颗 0 条。六根数本身齐全，缺陷只在渲染开关。
+- 各行星 `views` 只有 3–4 个斜视 `frameTo` 预设，相机方向固定 `[0,0.42,1]`；轨道从 5 万 km 跨到 5000 万 km，斜视下内卫星叠成一点、远距群散满屏。
+- `buildBodyLabels()` 给每颗天体都建标签；`updateLabels()` 把标签外推最多 72px、避让时再上下错 17px；CSS `::before` 只画水平短线，标签错开后引线指不到天体。土星 `?view=all` 截图里卫星本体不到 1px，名字却散布四周。
+
+**改动**：
+- `src/systems/extended-moons.js`：全部 390 颗卫星 `showLine: true`，按群设 0.07–0.34 透明度，逆行群用冷紫色；`orbit.group` 保留群信息。
+- `src/systems/shared.js` 新增 `TOP_VIEW`（略偏 7° 避免与 `up` 共线）；`src/main.js` 的 `cameraPose()` 支持 `view.cameraDir`，`applyView()` 传入预设。四颗巨行星的视角改为俯视，并按群新增：木星逆行群、土星因纽特/北欧/北欧逆行群、天王星远距不规则群、海王星远距/逆行不规则群；全部保持真实比例。
+- `src/main.js` / `src/style.css`：新增 SVG 引线层 `#bodyLabelLeads`，每条标签引线从标签边缘连到天体真实屏幕点、在球体边缘收住；占屏半径 < 1.2px 的非银河系天体收起名字（选中/中心天体/彗发/深空展示物例外），放大后恢复；外推上限 72→48px。
+- 7 个 Node 自检脚本的 `shared.js` import 桩改为支持具名导入 `TOP_VIEW`；`check-scale.mjs` 跳过无 default export 的 `extended-moons.js`，并把 390 颗扩展卫星 ID 纳入 `KNOWN_IDS` 白名单（消除"不在 REAL 表"误报）。
+- 新增 `scripts/check-moon-orbit-labels-browser.mjs`（`check:moon-orbit-labels`），CDP 验证四页轨道线数量、四页俯视机位角度、全景标签 LOD 与聚焦恢复、每条引线终点误差。
+- `src/i18n.js` 补齐新俯视视角的英文名。
+
+**验证**：`npm run build` 通过；`check:moon-orbit-labels` 34/34（轨道线 A8、俯视机位 B16、标签 LOD/引线 C+D10）；另截图确认北欧群俯视只见该群环形轨道、全景档标签已收起。`check:extended-moons` 5471 断言、`check:orbit-elements`、`check:deeplinks`、`check:orbits`、`check:stars` 全过。
+
+**遗留（均为历史遗留，与本次改动无关）**：
+- `npm run check`（`check-scale.mjs`）剩 14 条警告：pan/cordelia/ophelia 等 14 颗**原有** REAL 卫星的真实轨道半径落在场景为可见性而夸大的行星环外沿内（土星环 18.8 / 天王星环 16 单位）。这是既有尺度示意警告，保留提示、不放宽判定。
+- `check:comet` 1 条：哈雷 M0 在上个提交换成 J2000 真实历元值后，游戏起始日期不再对应其近日点（r=24.7 AU、尾长 8.8），而断言仍写死"初始画面哈雷 150 大尾"。核心彗尾物理断言（近日点 150、1/r² 衰减、背日方向）全过，仅此展示态断言期望过时。

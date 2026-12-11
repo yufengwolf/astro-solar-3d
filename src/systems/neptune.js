@@ -1,5 +1,5 @@
 import neptuneMap from '/images/neptune.jpg';
-import { starfield } from './shared.js';
+import { starfield, TOP_VIEW } from './shared.js';
 import { mk } from './mk.js';
 import { generateMoons } from './extended-moons.js';
 
@@ -30,9 +30,11 @@ export default {
   timeScale: 0.3,
   camera: { position: [0, 0.42, 1], target: [0, 0, 0], frameTo: 'triton' },
   views: [
-    { id: 'triton', label: '海卫一', frameTo: 'triton' },
-    { id: 'inner', label: '内层小卫星', frameTo: 'proteus' },
-    { id: 'all', label: '+不规则卫星', frameTo: 'auto' },
+    { id: 'triton', label: '海卫一（俯视）', frameTo: 'triton', cameraDir: TOP_VIEW },
+    { id: 'inner', label: '内层小卫星（俯视）', frameTo: 'proteus', cameraDir: TOP_VIEW },
+    { id: 'outer', label: '远距不规则群（俯视）', frameTo: 's-2002-n-5', cameraDir: TOP_VIEW, orbitGroup: '远距不规则卫星群' },
+    { id: 'retro', label: '逆行不规则群（俯视）', frameTo: 's-2021-n-1', cameraDir: TOP_VIEW, orbitGroup: '逆行不规则卫星群' },
+    { id: 'all', label: '全部卫星（俯视）', frameTo: 'auto', cameraDir: TOP_VIEW },
   ],
   scale: {
     radiusRef: 'neptune',

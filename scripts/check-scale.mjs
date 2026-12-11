@@ -12,8 +12,13 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { REAL } from '../src/data/bodies-real.js';
+import { EXTENDED_MOONS } from '../src/data/moons-extended.js';
 import { applyScale, frameRadius } from '../src/scale.js';
 import { COMET_DEFAULTS } from '../src/comet.js';
+
+// 扩展卫星（390 颗新增）合法地不在 REAL 表，它们在独立的 EXTENDED_MOONS 表中。
+// 「天体不在 REAL 数据表」警告的本意是防止 id 拼错，扩展卫星是合法数据源，应放行。
+const KNOWN_IDS = new Set([...Object.keys(REAL), ...EXTENDED_MOONS.map((m) => m.id)]);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(here, '..', 'src');
@@ -27,8 +32,16 @@ function toNodeModule(code) {
   return code
     .replace(/^import\s+\w+\s+from\s+'\/?images\/[^']+';\s*$/gm, (m) =>
       `const ${m.match(/import\s+(\w+)/)[1]} = '${m.match(/images\/[^']+/)[0]}';`)
-    .replace(/^import\s+\{\s*starfield\s*\}\s+from\s+'\.\/shared\.js';\s*$/gm,
-      "const starfield = ['1','2','3','4','5','6'];");
+    .replace(/^import\s+\{([^}]+)\}\s+from\s+'\.\/shared\.js';\s*$/gm,
+      (_m, names) => names.split(',')
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((n) => {
+          if (n === 'starfield') return "const starfield = ['1','2','3','4','5','6'];";
+          if (n === 'TOP_VIEW') return 'const TOP_VIEW = [0.05, 1, 0.12];';
+          return `const ${n} = undefined;`;
+        })
+        .join('\n'));
 }
 
 rmSync(TMP, { recursive: true, force: true });
@@ -65,13 +78,14 @@ const extentOf = (b) => {
 };
 
 for (const f of readdirSync(TMP).sort()) {
-  if (f === 'mk.js') continue;
+  // mk / extended-moons 是 def 工厂，不是 system 配置，没有 default export。
+  if (f === 'mk.js' || f === 'extended-moons.js') continue;
   const system = (await import(pathToFileURL(resolve(TMP, f)).href)).default;
 
   // ---- 结构检查（在 applyScale 之前）----
   for (const b of system.bodies) {
     // fixedSize 天体（如银河系里的恒星锚点）本就不在 REAL 表里，跳过该警告
-    if (!REAL[b.id] && !b.fixedSize) warn(`${f}: 天体 ${b.id} 不在 REAL 数据表中`);
+    if (!KNOWN_IDS.has(b.id) && !b.fixedSize) warn(`${f}: 天体 ${b.id} 不在 REAL 数据表中`);
     if (b.parent && !system.bodies.some((x) => x.id === b.parent)) {
       warn(`${f}: ${b.id} 的 parent=${b.parent} 不存在`);
     }

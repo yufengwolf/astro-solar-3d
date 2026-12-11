@@ -297,6 +297,23 @@ const VIEW_EN = {
   '柯伊伯带（至冥王星）': 'Kuiper belt (to Pluto)', '含阋神星（全部）': 'All (incl. Eris)',
   '五大卫星': 'Five major moons', '不规则·近群': 'Near irregulars',
   '+不规则卫星全览': '+ All irregular moons',
+  // 卫星群俯视 / 分组视图
+  '内卫星（俯视）': 'Inner moons (top-down)',
+  '伽利略卫星（俯视）': 'Galilean moons (top-down)',
+  '希玛利亚群（俯视）': 'Himalia group (top-down)',
+  '逆行不规则群（俯视）': 'Retrograde irregulars (top-down)',
+  '全部卫星（俯视）': 'All moons (top-down)',
+  '牧羊犬·中层卫星（俯视）': 'Shepherds & mid moons (top-down)',
+  '主卫星（至土卫六，俯视）': 'Main moons to Titan (top-down)',
+  '至土卫八（俯视）': 'Out to Iapetus (top-down)',
+  '因纽特群（俯视）': 'Inuit group (top-down)',
+  '北欧群（俯视）': 'Norse group (top-down)',
+  '北欧逆行群（俯视）': 'Norse retrograde group (top-down)',
+  '五大卫星（俯视）': 'Five major moons (top-down)',
+  '不规则·近群（俯视）': 'Near irregulars (top-down)',
+  '远距不规则群（俯视）': 'Distant irregulars (top-down)',
+  '海卫一（俯视）': 'Triton (top-down)',
+  '内层小卫星（俯视）': 'Inner small moons (top-down)',
 };
 const INFO_KEY_EN = {
   '类型': 'Type', '距离': 'Distance', '银道坐标': 'Galactic coordinates', '简介': 'Notes',

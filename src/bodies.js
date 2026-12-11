@@ -49,7 +49,7 @@ export function orbitPoint(a, e, E) {
  * 层级（无 orbitPivot：椭圆运动每帧直接写位置，不再靠绕轴旋转）：
  *   group  —— rotation.y = 升交点经度 node
  *     plane —— rotation.x = 轨道倾角 inc（轨道面）
- *       orbitLine —— 椭圆环
+ *       orbitLine —— 椭圆环（node.orbitLine 供视图按卫星群过滤）
  *       mesh      —— 本体，每帧按开普勒方程设 position；自转让 mesh 自己转
  *       anchor    —— 子天体挂点，与 mesh 同位置（跟随公转，不继承本体自转）
  */
@@ -57,6 +57,7 @@ export function createBody(def) {
   let mesh = null;
   let atmosphere = null;
   let ring = null;
+  let orbitLine = null;
 
   if (!def.model) {
     let material;
@@ -121,7 +122,8 @@ export function createBody(def) {
     plane.add(anchor);
     if (mesh) plane.add(mesh);
     if (def.orbit.showLine !== false) {
-      plane.add(makeOrbitLine(def.orbit.a, def.orbit.e ?? 0, def.orbit.color, def.orbit.opacity));
+      orbitLine = makeOrbitLine(def.orbit.a, def.orbit.e ?? 0, def.orbit.color, def.orbit.opacity);
+      plane.add(orbitLine);
     }
   } else {
     group.add(anchor);
@@ -152,6 +154,7 @@ export function createBody(def) {
     anchor,
     atmosphere,
     ring,
+    orbitLine,
     model: null,
   };
 

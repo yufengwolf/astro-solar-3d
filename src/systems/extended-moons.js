@@ -4,8 +4,8 @@
  * 供各行星子系统用 `...generateMoons('jupiter')` 展开进 bodies 数组。
  *
  * 设计要点（390 颗全量）：
- *   - 轨道线默认关闭（远距不规则群 200+ 颗，全开会把画面糊成蛛网），
- *     仅内卫星/主卫星群保留低透明度轨道线。
+ *   - 所有卫星都画轨道线：六根数齐全却不画环，看起来就像「只有名字和点」。
+ *     远距不规则群数量多，按群压低透明度，靠群组分视图再看清具体结构。
  *   - 半径用 JPL 实测或按群估计（ moons-extended.js 已标注 radiusEstimated ）。
  *   - cameraOffset 随轨道半径对数缩放，保证点击远距天体时相机有合理取景。
  *   - info 自动生成，半径标注「估计」字样，避免把估计值当实测呈现。
@@ -21,13 +21,23 @@ const GROUP_COLORS = {
   '逆行不规则卫星群': 0xa08f9a, '卫星': 0x9aa6b8,
 };
 
+// 轨道线透明度按群分级：内卫星线少可以亮，逆行不规则群 200+ 条必须压暗，
+// 否则全景档叠成一片灰白。仍然是真实轨道，只是视觉权重不同。
+const GROUP_LINE_OPACITY = {
+  '内卫星群': 0.34, '内卫星/牧羊犬群': 0.32,
+  '主卫星群': 0.26, '伽利略卫星群': 0.3, '远距规则卫星': 0.16,
+  '希玛利亚群': 0.13, '因纽特群': 0.12, '北欧群': 0.1, '北欧逆行群': 0.07,
+  '中距不规则卫星群': 0.09, '不规则卫星群': 0.08, '远距不规则卫星群': 0.08,
+  '逆行不规则卫星群': 0.07, '卫星': 0.12,
+};
+
 const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtPeriod = (d) => d >= 365 ? `${(d / 365.25).toFixed(2)} 年` : d >= 1 ? `${d.toFixed(2)} 天` : `${(d * 24).toFixed(1)} 小时`;
 
 /** 生成一个扩展卫星的 def */
 function moonDef(m) {
   const color = GROUP_COLORS[m.group] ?? 0x9aa6b8;
-  const showLine = m.orbit.aKm < 2000000; // 只给内卫星/主卫星画轨道线
+  const lineOpacity = GROUP_LINE_OPACITY[m.group] ?? 0.1;
   const retro = m.orbit.inc > 90;
   const radiusText = `${m.radiusKm} km${m.radiusEstimated ? '（估计值）' : ''}`;
   const info = {
@@ -47,7 +57,12 @@ function moonDef(m) {
   const cameraOffset = Math.min(12, Math.max(3, 3 + Math.log10(1 + aM) * 2.4));
   return mk(m.id, m.name, {
     color, parent: m.planet,
-    orbit: { showLine, opacity: 0.22, color, ...(retro ? { color: 0xa88f9c } : {}) },
+    orbit: {
+      showLine: true,
+      opacity: lineOpacity,
+      color: retro ? 0xa88f9c : color,
+      group: m.group,
+    },
     cameraOffset: Number(cameraOffset.toFixed(1)),
     info,
   });

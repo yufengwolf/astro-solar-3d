@@ -68,7 +68,8 @@
     "check:view-nav-browser": "node scripts/check-view-nav-browser.mjs",
     "check:angular-lod": "node scripts/check-angular-lod.mjs",
     "check:angular-lod-browser": "node scripts/check-angular-lod-browser.mjs",
-    "check:struct-cloud-visibility": "node scripts/check-struct-cloud-visibility-browser.mjs"
+    "check:struct-cloud-visibility": "node scripts/check-struct-cloud-visibility-browser.mjs",
+    "check:moon-orbit-labels": "node scripts/check-moon-orbit-labels-browser.mjs"
   },
   "devDependencies": {
     "vite": "^4.5.0"

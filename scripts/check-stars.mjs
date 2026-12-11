@@ -115,8 +115,16 @@ function toNodeModule(code) {
   return code
     .replace(/^import\s+\w+\s+from\s+'\/?images\/[^']+';\s*$/gm, (m) =>
       `const ${m.match(/import\s+(\w+)/)[1]} = '${m.match(/images\/[^']+/)[0]}';`)
-    .replace(/^import\s+\{\s*starfield\s*\}\s+from\s+'\.\/shared\.js';\s*$/gm,
-      "const starfield = ['1','2','3','4','5','6'];");
+    .replace(/^import\s+\{([^}]+)\}\s+from\s+'\.\/shared\.js';\s*$/gm,
+      (_m, names) => names.split(',')
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((n) => {
+          if (n === 'starfield') return "const starfield = ['1','2','3','4','5','6'];";
+          if (n === 'TOP_VIEW') return 'const TOP_VIEW = [0.05, 1, 0.12];';
+          return `const ${n} = undefined;`;
+        })
+        .join('\n'));
 }
 rmSync(TMP, { recursive: true, force: true });
 mkdirSync(TMP, { recursive: true });
