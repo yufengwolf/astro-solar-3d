@@ -24,6 +24,7 @@ import {
 import {
   resolveCurrentId, parentHref, childHref,
   href as universeHref, isEnglish as isEnglishLang,
+  byId as universeById, label as universeLabel,
 } from './universe.js';
 import { CATALOGS } from './data/catalogs.js';
 import { OPENNGC_META } from './data/openngc.js';
@@ -33,7 +34,7 @@ import { mountUniverseNav } from './nav.js';
 import { resolveBody, bodyHref, carryParams, currentPageFile } from './deeplinks.js';
 import { orbitAngle, coRotate } from './follow.js';
 import {
-  createWarp, navigateWithWarp, warpArrive, setLevelFlightResolver,
+  createWarp, navigateWithWarp, warpArrive, setLevelFlightResolver, setNavigateConfirm,
   getReverseEdge, warpPageKey,
 } from './warp.js';
 import {
@@ -2348,15 +2349,10 @@ export function start(system) {
     if (TIERS) tierFocus.copy(_followPos); // 滚轮切档时焦点不退回静态原点
   }
 
-  // 群组分视图：只留下该群的轨道线。全量 390 条线同时画出来会叠成蛛网，
-  // 即使按群压低透明度也看不出结构；按群收窄后，俯视图里就是一圈清晰的轨道族。
-  // 天体点本身不隐藏，避免"切个视角天体就消失"的错觉。
-  function applyOrbitGroupFilter(group = null) {
-    for (const n of nodes) {
-      if (!n.orbitLine) continue;
-      n.orbitLine.visible = !group || n.def?.orbit?.group === group;
-    }
-  }
+  // 群组分视图只切换相机机位 / 取景目标，绝不隐藏任何轨道线。
+  // 用户明确要求：视图只是视角的区别，所有轨道始终绘制；视野外看不到的
+  // 自然看不到，视野内的（包括更内层的卫星）无论如何都应该可见。
+  // （旧实现按 orbitGroup 把其他群的 orbitLine.visible=false，切视角就"丢轨道"，已移除。）
 
   // 视角切换：飞向新位姿，同时更新"返回基准点"，保证关闭信息卡后回到当前视角
   const flyPos = new THREE.Vector3();
@@ -2364,7 +2360,6 @@ export function start(system) {
   let flying = false;
   function applyView(idx) {
     stopFollow();
-    applyOrbitGroupFilter(views[idx].orbitGroup ?? null);
     const pose = cameraPose(system, camera, views[idx].frameTo, views[idx]);
     controls.minDistance = Math.max(0.05, system.bodies[0].size * 0.3);
     controls.maxDistance = pose.maxDistance;
@@ -2599,6 +2594,95 @@ export function start(system) {
     };
     return { to, resolve };
   }
+
+  // ---------- 跨层导航确认弹窗 ----------
+  // 进入下一级 / 返回上一级都先问一次，避免滚轮缩放时不小心跨层。
+  // 「本次不再提示」是内存态：刷新即重置，不写 localStorage。
+  let navigateMuted = false;
+  let navConfirmEl = null;
+  function targetLevelName(url, dir) {
+    try {
+      const u = new URL(url, location.href);
+      const id = resolveCurrentId(u.search, u.pathname);
+      if (id) {
+        const node = universeById(id);
+        const n = node ? universeLabel(node) : null;
+        if (n) return n;
+      }
+    } catch { /* 非法 url 忽略 */ }
+    // 文件名兜底：solar.html → 太阳系
+    const file = (url.split('?')[0] || '').split('/').pop().replace(/\.html$/, '');
+    const FALLBACK = {
+      solar: isEnglishLang() ? 'the Solar System' : '太阳系',
+      galaxy: isEnglishLang() ? 'the Milky Way' : '银河系',
+      index: isEnglishLang() ? 'Home' : '首页',
+      earthmoon: isEnglishLang() ? 'the Earth–Moon system' : '地月系统',
+      jupiter: isEnglishLang() ? 'the Jovian system' : '木星系统',
+      saturn: isEnglishLang() ? 'the Saturn system' : '土星系统',
+      uranus: isEnglishLang() ? 'the Uranian system' : '天王星系统',
+      neptune: isEnglishLang() ? 'the Neptunian system' : '海王星系统',
+    };
+    if (FALLBACK[file]) return FALLBACK[file];
+    return isEnglishLang() ? (dir > 0 ? 'the next level' : 'the previous level')
+      : (dir > 0 ? '下一层' : '上一层');
+  }
+  function askNavigate(url, dir) {
+    if (navigateMuted) return Promise.resolve(true);
+    // 弹窗已开着就忽略后续滚轮/点击，避免连滚出一叠对话框
+    if (navConfirmEl) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (navConfirmEl) { navConfirmEl.remove(); navConfirmEl = null; }
+        document.removeEventListener('keydown', onKey);
+        resolve(ok);
+      };
+      const name = targetLevelName(url, dir);
+      const enter = dir > 0;
+      const overlay = document.createElement('div');
+      overlay.className = 'nav-confirm-overlay';
+      const box = document.createElement('div');
+      box.className = 'nav-confirm-box';
+      const title = document.createElement('div');
+      title.className = 'nav-confirm-title';
+      title.textContent = enter ? t('confirmEnterTitle', name) : t('confirmExitTitle', name);
+      const body = document.createElement('div');
+      body.className = 'nav-confirm-body';
+      body.textContent = enter ? t('confirmEnterBody') : t('confirmExitBody');
+      const actions = document.createElement('div');
+      actions.className = 'nav-confirm-actions';
+      const stay = document.createElement('button');
+      stay.className = 'nav-confirm-stay';
+      stay.textContent = t('confirmStay');
+      stay.onclick = () => done(false);
+      const go = document.createElement('button');
+      go.className = 'nav-confirm-go';
+      go.textContent = t('confirmGo', name);
+      go.onclick = () => done(true);
+      actions.appendChild(stay); actions.appendChild(go);
+      const muteRow = document.createElement('label');
+      muteRow.className = 'nav-confirm-mute';
+      const mute = document.createElement('input');
+      mute.type = 'checkbox';
+      mute.onchange = () => { navigateMuted = mute.checked; };
+      muteRow.appendChild(mute);
+      muteRow.appendChild(document.createTextNode(' ' + t('confirmMute')));
+      box.appendChild(title); box.appendChild(body); box.appendChild(actions); box.appendChild(muteRow);
+      overlay.appendChild(box);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) done(false); });
+      document.body.appendChild(overlay);
+      navConfirmEl = overlay;
+      const onKey = (e) => {
+        if (e.key === 'Escape') done(false);
+        else if (e.key === 'Enter') done(true);
+      };
+      document.addEventListener('keydown', onKey);
+      go.focus();
+    });
+  }
+  setNavigateConfirm(askNavigate);
 
   /**
    * 层级导航的飞行终点解析器（下钻放大 / 上浮缩成点）。
@@ -2927,9 +3011,9 @@ export function start(system) {
   }
 
   const _labelV = new THREE.Vector3();
-  // 非银河系页：球体占屏半径小于 1.2px 时不再标名。此时天体本身还不到一个像素，
-  // 名字却被避让推到几十像素外，看起来就是「名字不跟天体走」。放大后自然恢复。
-  const LABEL_MIN_PX = 1.2;
+  // 名字策略：视野内的天体一律标名，不因天体太小而隐藏（否则看到一堆轨道却
+  // 不知有没有天体）。名字重叠时靠贪心避让只留一个，且按「离相机近的优先」，
+  // 于是换一个视角、近的天体变了，显示的名字也跟着变。
   function updateLabels() {
     if (!labelLayer) return;
     const hide = (row) => {
@@ -2960,34 +3044,31 @@ export function start(system) {
         continue;
       }
       // 银河系天体用示意光晕直径 glowSize；太阳系/卫星系统用真实球体半径 def.size。
-      // 按占屏半径把标签推到球体外面，同时用它做「太小就收起名字」的 LOD。
+      // pxR 只用来把名字推到球体边缘，不再作为隐藏依据。
       const baseR = n.def?.glowSize ?? n.def?.size ?? 0.4;
       const worldR = TIERS ? baseR * f * 0.5 : baseR;
       const pxR = dCam > 0 ? (worldR / (dCam * tanHalf)) * (H * 0.5) : 0;
-      // 深空展示物 / 彗发比核大得多：即使核不到 1px，这个"示意物"仍值得标名。
+      // 深空展示物 / 彗发比核大得多：名字要按它们的外沿外移，别压在图上。
       const sc = deepSkyShowcases.get(id);
       const showcaseR = sc && sc.visible ? 46 : (n.def?.comet ? 24 : 0);
       const isAnchor = !!closeup && id === 'sun'
         && closeup.backdrops[closeup.backdropIndex]?.ids.includes('sun');
-      const keep = id === selected?.id || id === 'sun' || isAnchor || !!n.def?.labelAlways
-        || (!TIERS && !n.def?.orbit && !n.def?.parent);
-      if (!TIERS && !keep && showcaseR === 0 && pxR < LABEL_MIN_PX) {
-        hide(row);
-        continue;
-      }
       const bodyX = (_labelV.x * 0.5 + 0.5) * W;
       const bodyY = (-_labelV.y * 0.5 + 0.5) * H;
-      const off = Math.max(10, Math.min(48, Math.max(pxR, showcaseR) + 8));
+      // 名字紧贴天体：偏移 = 球体/展示物半径 + 5px 间距，上限 40px。
+      // 小天体 pxR≈0 时只偏 5px，名字就贴在点旁边，不再"隔着几十像素"。
+      const off = Math.max(6, Math.min(40, Math.max(pxR, showcaseR) + 5));
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
-        row, off, pxR, bodyX, bodyY,
-        sy: bodyY - 9,
-        pri: id === selected?.id ? -1 : (isAnchor ? -0.5 : 0),
+        row, off, pxR, showcaseR, bodyX, bodyY, dCam,
+        sy: bodyY - row.h * 0.5,
+        // 选中/锚点最优先，其次中心天体，再按离相机由近到远——近的先把位置占了
+        pri: id === selected?.id ? -3 : (isAnchor ? -2 : row.weight < 0 ? -1 : 0),
       });
     }
-    // 贪心避让：选中的 > 锚点/深空天体 > 普通恒星，同级按屏幕纵坐标从上往下放；
-    // 与已放置标签矩形重叠的直接收起，避免一堆名字糊成一团。
-    items.sort((a, b) => a.pri - b.pri || a.row.weight - b.row.weight || a.sy - b.sy);
+    // 贪心避让：选中 > 锚点 > 中心天体 > 离相机近的优先；同级按距离升序、再按纵坐标。
+    // 重叠的后来者收起。换视角后"近"的集合变了，显示的名字也随之不同。
+    items.sort((a, b) => a.pri - b.pri || a.dCam - b.dCam || a.sy - b.sy);
     const placed = [];
     // 左侧菜单 z-index 12 会盖住标签层（10）；把它当成一个已占用矩形，
     // 免得名字从菜单边缘露出半截。一次只读，且所有 DOM 写入都在后面。
@@ -3003,13 +3084,14 @@ export function start(system) {
       placed.push({ x1: r.left - 4, y1: r.top - 2, x2: r.right + 4, y2: r.bottom + 2 });
     }
     for (const it of items) {
-      const { row, off, pxR, bodyX, bodyY, sy } = it;
-      // 一个位置放不下就换位置，而不是直接把名字丢掉：内行星 / 内卫星群
-      // 在投影上本来就挤成一团，只给一次机会会隐藏掉大半标签。
+      const { row, off, pxR, showcaseR, bodyX, bodyY, sy } = it;
+      // 一个位置放不下就换位置，而不是直接把名字丢掉。候选从"紧贴天体"开始，
+      // 依次右/左、上下错开一行；都放不下才收起（此时由更远的天体让位）。
       const dxR = off, dxL = -off - row.w;
+      const stepY = row.h + 3;
       const cands = [
-        [dxR, 0], [dxR, -17], [dxR, 17],
-        [dxL, 0], [dxL, -17], [dxL, 17],
+        [dxR, 0], [dxL, 0],
+        [dxR, -stepY], [dxR, stepY], [dxL, -stepY], [dxL, stepY],
       ];
       let put = null;
       for (const [dx, dy] of cands) {
@@ -3025,15 +3107,18 @@ export function start(system) {
       row.el.style.display = '';
       row.el.classList.toggle('flip', put.flip);
       row.el.style.transform = `translate(${Math.round(put.x)}px, ${Math.round(put.y)}px)`;
-      // 引线从标签边缘画到天体真实屏幕点。标签被避让上下错开时，这条线
-      // 仍然指向天体；终点在球体边缘收住，不穿进球面。
+      // 引线从标签朝向天体那一侧的边缘中点出发，直连天体真实屏幕点；
+      // 终点在球体/展示物半径处收住，不穿进球面。标签紧贴时这段线很短，
+      // 名字就像贴着天体；被避让上下错开时线仍精确指向本体。
       const midX = put.x + row.w * 0.5;
-      const ex = bodyX >= midX ? put.x + row.w : put.x;
-      const ey = Math.max(put.y + 3, Math.min(put.y + row.h - 3, bodyY));
+      const midY = put.y + row.h * 0.5;
+      const toRight = bodyX >= midX;
+      const ex = toRight ? put.x + row.w : put.x;
+      const ey = midY;
       const dx = bodyX - ex, dy = bodyY - ey;
       const len = Math.hypot(dx, dy);
       if (len < 2) { row.line.style.display = 'none'; continue; }
-      const k = Math.max(0, (len - Math.min(pxR, 10)) / len);
+      const k = Math.max(0, (len - Math.min(Math.max(pxR, showcaseR), 12)) / len);
       row.line.setAttribute('x1', ex.toFixed(1));
       row.line.setAttribute('y1', ey.toFixed(1));
       row.line.setAttribute('x2', (ex + dx * k).toFixed(1));

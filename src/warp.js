@@ -100,6 +100,13 @@ let activeWarp = null;
 let levelFlightResolver = null;
 export function setLevelFlightResolver(fn) { levelFlightResolver = fn; }
 
+// 跨层导航确认器：main.js 注入一个 async (url, direction) => boolean。
+// 所有 navigateWithWarp 调用（滚轮边界 / 面包屑 / ↑↓ / 宇宙地图 / 天体下钻）
+// 在启动跃迁前统一先问一次；返回 false 表示用户选择「停留当前视野」，取消导航。
+// 不注入时（首页等无 3D 场景）默认为放行，保持原行为。
+let navigateConfirm = null;
+export function setNavigateConfirm(fn) { navigateConfirm = fn; }
+
 // ---------------------------------------------------------------------------
 // 层级跃迁的「边轨迹」记忆：下钻时把相机从哪飞到哪记下来，反向跳回时按同一
 // 条轨迹倒放（缩放倍数取倒数、角度旋转取逆），让 A→B 与 B→A 真的是逆过程。
@@ -396,8 +403,15 @@ function prewarm(url) {
  * @param {object} [flyTo] 可选飞行终点 { to, resolve, seconds }
  * @param {number} [direction] 跃迁方向：+1 下钻放大（默认）/ -1 向上回缩小
  */
-export function navigateWithWarp(url, flyTo, direction = 1) {
+export async function navigateWithWarp(url, flyTo, direction = 1) {
   if (!url) return;
+  // 跨层确认：进入/返回都要先问。用户选「停留当前视野」则整个跃迁中止。
+  // 确认器由 main.js 注入（含"本次不再提示"记忆）；未注入则直接放行。
+  if (typeof navigateConfirm === 'function') {
+    let ok = true;
+    try { ok = await navigateConfirm(url, direction); } catch { ok = true; }
+    if (!ok) return;
+  }
   if (REDUCED()) { location.href = url; return; }
   try { sessionStorage.setItem(FLAG, '1'); } catch { /* 隐私模式下忽略 */ }
   prewarm(url);

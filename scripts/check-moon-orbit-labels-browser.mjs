@@ -43,6 +43,14 @@ const check = (label, cond, detail = '') => {
   if (cond) { pass++; console.log(`  ✓ ${label}`); }
   else { fail++; console.log(`  ✗ ${label} — ${detail}`); }
 };
+// CDP evaluate 结果安全转对象：导航中/异常时 result.value 可能是非字符串对象。
+const evalJSON = async (tab, expression) => {
+  const r = await tab.send('Runtime.evaluate', { expression, returnByValue: true });
+  const v = r?.result?.value;
+  if (typeof v === 'string') { try { return JSON.parse(v); } catch { return {}; } }
+  if (v && typeof v === 'object') return v;
+  return {};
+};
 
 const EVAL_LINES = `(() => {
   const st = window.__astro?.state;
@@ -115,13 +123,13 @@ for (const [page, minBodies] of [['jupiter', 110], ['saturn', 280], ['uranus', 2
   await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
 }
 
-// B. 俯视机位（每颗巨行星各测一个群组分视图）
-console.log('\n=== B. 俯视 / 群组分视图 ===');
+// B. 俯视机位（每颗巨行星各测一个群组分视图）——视图只切机位，轨道线必须全部保留
+console.log('\n=== B. 俯视 / 群组分视图（轨道线全显）===');
 const EXPECT = [0.05, 1, 0.12];
 const normExp = EXPECT.map(x => x / Math.hypot(...EXPECT));
-for (const [page, view, wantLines] of [
-  ['jupiter', 'retro', 88], ['saturn', 'norse', 36],
-  ['uranus', 'irregular', 1], ['neptune', 'retro', 1],
+for (const [page, view] of [
+  ['jupiter', 'retro'], ['saturn', 'norse'],
+  ['uranus', 'irregular'], ['neptune', 'retro'],
 ]) {
   const tab = await openTab(`${BASE}/${page}.html?view=${view}&debug=1`);
   const r = await tab.send('Runtime.evaluate', { expression: EVAL_CAMERA, returnByValue: true });
@@ -131,29 +139,91 @@ for (const [page, view, wantLines] of [
   check(`${page} ?view=${view} 相机距离有限`, Number.isFinite(d.dist) && d.dist > 0, String(d.dist));
   const lr = await tab.send('Runtime.evaluate', { expression: EVAL_VISIBLE_LINES, returnByValue: true });
   const lines = JSON.parse(lr.result.value || '{}');
-  check(`${page} ?view=${view} 只显示该群轨道线`, lines.visible === wantLines,
-    `want=${wantLines} ${JSON.stringify(lines)}`);
+  check(`${page} ?view=${view} 切换后轨道线仍全部可见`, lines.visible === lines.total && lines.total > 0,
+    JSON.stringify(lines));
   check(`${page} ?view=${view} 无 JS 异常`, tab.errors.length === 0, tab.errors.slice(0, 2).join(' | '));
   await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
 }
 function dot(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
 
-// C + D. 标签 LOD 与引线
-console.log('\n=== C+D. 标签 LOD / 引线 ===');
+// C + D. 名字大量显示、紧贴天体、引线准确
+console.log('\n=== C+D. 名字大量显示 / 贴体引线 ===');
 for (const [page, focus] of [['saturn', 'saturn'], ['jupiter', 'jupiter']]) {
   const tab = await openTab(`${BASE}/${page}.html?view=all&debug=1`);
   const wide = JSON.parse((await tab.send('Runtime.evaluate', { expression: EVAL_LABELS, returnByValue: true })).result.value || '{}');
-  check(`${page} 全景档收起过小卫星名字`, wide.visible <= 12, JSON.stringify(wide));
+  check(`${page} 全景档大量显示卫星名字（≥20）`, wide.visible >= 20, JSON.stringify(wide));
   check(`${page} 全景档引线都指向天体`, wide.noLead === 0 && wide.maxGap <= 14, JSON.stringify(wide));
 
+  // 聚焦中心天体后仍正常显示、无异常
   await tab.send('Runtime.evaluate', { expression: `window.__astro.selectBody('${focus}')`, returnByValue: true });
   await new Promise(r => setTimeout(r, 4500));
   const near = JSON.parse((await tab.send('Runtime.evaluate', { expression: EVAL_LABELS, returnByValue: true })).result.value || '{}');
-  check(`${page} 聚焦 ${focus} 后名字恢复`, near.visible > wide.visible,
-    `${wide.visible} → ${near.visible} ${JSON.stringify(near)}`);
-  check(`${page} 聚焦后引线仍指向天体`, near.noLead === 0 && near.maxGap <= 14, JSON.stringify(near));
+  check(`${page} 聚焦 ${focus} 后引线仍指向天体`, near.noLead === 0 && near.maxGap <= 14, JSON.stringify(near));
   check(`${page} 无 JS 异常`, tab.errors.length === 0, tab.errors.slice(0, 2).join(' | '));
   await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
+}
+
+// C2. 换视角显示不同名字（近的优先 → 取景变了换一批）
+console.log('\n=== C2. 换视角切换显示的名字 ===');
+{
+  const EVAL_NAMES = `(() => [...document.querySelectorAll('#bodyLabels .bl-item')]
+    .filter(e => e.style.display !== 'none')
+    .map(e => e.textContent.trim()).sort().join('|'))()`;
+  const t1 = await openTab(`${BASE}/saturn.html?view=all&debug=1`);
+  const t2 = await openTab(`${BASE}/saturn.html?view=major&debug=1`);
+  const n1 = (await t1.send('Runtime.evaluate', { expression: EVAL_NAMES, returnByValue: true })).result.value || '';
+  const n2 = (await t2.send('Runtime.evaluate', { expression: EVAL_NAMES, returnByValue: true })).result.value || '';
+  check('全景与分组视图显示的名字集合不同', n1 && n2 && n1 !== n2,
+    `all=${n1.split('|').length} major=${n2.split('|').length}`);
+  await fetch(`${CDP}/json/close/${t1.tab.id}`); t1.ws.close();
+  await fetch(`${CDP}/json/close/${t2.tab.id}`); t2.ws.close();
+}
+
+// E. 跨层导航确认弹窗（进入 + 返回 + 本次不再提示）
+console.log('\n=== E. 跨层确认弹窗 ===');
+{
+  const tab = await openTab(`${BASE}/jupiter.html?debug=1`);
+  const expr = `(() => ({ has: !!document.querySelector('.nav-confirm-overlay'),
+    title: document.querySelector('.nav-confirm-title')?.textContent || '',
+    stay: document.querySelector('.nav-confirm-stay')?.textContent || '',
+    go: document.querySelector('.nav-confirm-go')?.textContent || '',
+    mute: !!document.querySelector('.nav-confirm-mute'), url: location.href }))()`;
+  // 返回：滚轮缩到最外
+  for (let i = 0; i < 40; i++) await tab.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 400, deltaX: 0, deltaY: 500 });
+  await new Promise(r => setTimeout(r, 1000));
+  const back = await evalJSON(tab, expr);
+  check('返回上层弹确认框', back.has && /返回/.test(back.title), JSON.stringify(back));
+  check('弹窗含"留在当前视野"/"前往"/"不再提示"', back.stay && back.go && back.mute, JSON.stringify(back));
+  // 点"留在当前视野" → 不跳页
+  await tab.send('Runtime.evaluate', { expression: `document.querySelector('.nav-confirm-stay')?.click()`, returnByValue: true });
+  await new Promise(r => setTimeout(r, 700));
+  const stayed = await evalJSON(tab, expr);
+  check('选"留在当前视野"不跳页', /jupiter\.html/.test(stayed.url) && !stayed.has, JSON.stringify(stayed));
+  check('E 组返回流程无 JS 异常', tab.errors.length === 0, tab.errors.slice(0, 2).join(' | '));
+  await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
+
+  // "本次不再提示"：新开页 → 弹窗勾 mute → 停留 → 再缩到最外不应再弹
+  const tab2 = await openTab(`${BASE}/jupiter.html?debug=1`);
+  for (let i = 0; i < 40; i++) await tab2.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 400, deltaX: 0, deltaY: 500 });
+  await new Promise(r => setTimeout(r, 900));
+  await tab2.send('Runtime.evaluate', { expression: `(()=>{const m=document.querySelector('.nav-confirm-mute input');if(m){m.checked=true;m.onchange();}document.querySelector('.nav-confirm-stay')?.click();})()`, returnByValue: true });
+  await new Promise(r => setTimeout(r, 400));
+  for (let i = 0; i < 40; i++) await tab2.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 400, deltaX: 0, deltaY: 500 });
+  await new Promise(r => setTimeout(r, 900));
+  const muted = await evalJSON(tab2, expr);
+  check('勾选"本次不再提示"后不再弹窗', !muted.has, JSON.stringify(muted));
+  check('E 组静音流程无 JS 异常', tab2.errors.length === 0, tab2.errors.slice(0, 2).join(' | '));
+  await fetch(`${CDP}/json/close/${tab2.tab.id}`); tab2.ws.close();
+
+  // 进入弹窗：太阳系页点"下一级"下拉里的木星系统，验证 direction>0 文案
+  const tab3 = await openTab(`${BASE}/solar.html?debug=1`);
+  const clicked = await tab3.send('Runtime.evaluate', { expression: `(()=>{const b=[...document.querySelectorAll('.un-dd-item')].find(e=>e.textContent.includes('木星系统'));if(b){b.click();return true}return false})()`, returnByValue: true });
+  await new Promise(r => setTimeout(r, 1200));
+  const enter = await evalJSON(tab3, expr);
+  check('点击下钻项弹"进入"确认框', clicked.result?.value === true && enter.has && /进入/.test(enter.title) && /前往/.test(enter.go), JSON.stringify(enter));
+  check('下钻确认时 URL 未跳走', /solar\.html/.test(enter.url || ''), enter.url || '');
+  check('E 组进入流程无 JS 异常', tab3.errors.length === 0, tab3.errors.slice(0, 2).join(' | '));
+  await fetch(`${CDP}/json/close/${tab3.tab.id}`); tab3.ws.close();
 }
 
 console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);

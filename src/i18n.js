@@ -123,6 +123,14 @@ const UI = {
     ladderTitle: '从宇宙到卫星系统',
     ladderDesc: '沿这条链任意上下遨游，每一层都能直达',
     levelSuffix: '尺度',
+    // 跨层确认弹窗
+    confirmEnterTitle: (name) => `进入${name}？`,
+    confirmEnterBody: '继续下钻到下一层天体系统，当前视野将被切换。',
+    confirmExitTitle: (name) => `返回${name}？`,
+    confirmExitBody: '继续上浮到上一层，当前视野将被切换。',
+    confirmStay: '留在当前视野',
+    confirmGo: (name) => `前往${name}`,
+    confirmMute: '本次不再提示',
     brand: '御风 YUFENG',
   },
   en: {
@@ -209,6 +217,13 @@ const UI = {
     ladderTitle: 'From the universe to moon systems',
     ladderDesc: 'Travel freely up and down this chain; every level is one click away',
     levelSuffix: 'scale',
+    confirmEnterTitle: (name) => `Enter ${name}?`,
+    confirmEnterBody: 'Continue drilling into the next level. Your current view will be switched.',
+    confirmExitTitle: (name) => `Return to ${name}?`,
+    confirmExitBody: 'Continue rising to the previous level. Your current view will be switched.',
+    confirmStay: 'Stay here',
+    confirmGo: (name) => `Go to ${name}`,
+    confirmMute: "Don't ask again this session",
     brand: 'YUFENG',
   },
 };

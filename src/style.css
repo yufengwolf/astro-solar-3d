@@ -993,3 +993,55 @@ body.embed #bodyLabelLeads { z-index: 8; }
 @media (prefers-reduced-motion: reduce) {
   #astroWarpVeil { display: none !important; }
 }
+
+/* ============================================================
+   跨层导航确认弹窗：进入下一级 / 返回上一级前先问一次。
+   遮罩盖住整屏，点空白处或 Esc = 留在当前视野；Enter = 前往。
+   z-index 高于 warp 遮罩（100001）之外，但低于其动画期不会同时出现。
+   ============================================================ */
+.nav-confirm-overlay {
+    position: fixed; inset: 0; z-index: 100050;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(4, 7, 16, 0.62);
+    backdrop-filter: blur(3px);
+    animation: navConfirmIn 160ms ease-out;
+}
+@keyframes navConfirmIn { from { opacity: 0; } to { opacity: 1; } }
+.nav-confirm-box {
+    width: min(360px, 86vw);
+    padding: 22px 22px 18px;
+    border: 1px solid rgba(150, 180, 240, 0.28);
+    border-radius: 12px;
+    background: linear-gradient(160deg, rgba(20, 28, 52, 0.97), rgba(10, 15, 30, 0.98));
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+    color: #dce6ff;
+    font-size: 14px;
+}
+.nav-confirm-title {
+    font-size: 17px; font-weight: 600; color: #fff;
+    margin-bottom: 8px;
+}
+.nav-confirm-body {
+    color: #9fb2d6; line-height: 1.6; margin-bottom: 18px;
+}
+.nav-confirm-actions {
+    display: flex; gap: 10px; justify-content: flex-end;
+}
+.nav-confirm-actions button {
+    font: inherit; font-size: 13px; cursor: pointer;
+    padding: 8px 15px; border-radius: 7px;
+    border: 1px solid rgba(150, 180, 240, 0.3);
+    background: rgba(40, 52, 84, 0.6); color: #dce6ff;
+    transition: background 140ms ease, border-color 140ms ease;
+}
+.nav-confirm-actions button:hover { background: rgba(60, 76, 120, 0.8); }
+.nav-confirm-go {
+    background: #3a6fd8 !important; border-color: #5a8ff0 !important;
+    color: #fff !important;
+}
+.nav-confirm-go:hover { background: #4a80e8 !important; }
+.nav-confirm-mute {
+    display: flex; align-items: center; gap: 6px;
+    margin-top: 14px; font-size: 12px; color: #7f93ba; cursor: pointer;
+}
+.nav-confirm-mute input { cursor: pointer; }
