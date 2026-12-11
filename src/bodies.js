@@ -22,7 +22,15 @@ export function makeOrbitLine(a, e, color = 0xffffff, opacity = 0.12) {
   const b = a * Math.sqrt(1 - e * e);
   const curve = new THREE.EllipseCurve(-a * e, 0, a, b, 0, 2 * Math.PI, false, 0);
   const geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(160));
-  const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+  // 轨道线永远可见：不做深度测试/写入，始终画在中心天体球体和其它遮挡物之上。
+  // 卫星系统里内层轨道真实就贴着行星（海王星奈阿德轨道仅 1.96 倍行星半径，
+  // 再乘距离压缩后渲染半径只比球体大一点点），一旦参与深度测试，轨道中段
+  // 就会被行星本体挡掉，只剩前后两段——用户看到的就是"轨道只显示一部分"。
+  // 关闭深度测试后轨道完整闭合；这是天文示意线的常见做法。
+  const material = new THREE.LineBasicMaterial({
+    color, transparent: true, opacity,
+    depthTest: false, depthWrite: false,
+  });
   const line = new THREE.LineLoop(geometry, material);
   line.rotation.x = Math.PI / 2; // XY 平面 -> XZ 平面
   return line;

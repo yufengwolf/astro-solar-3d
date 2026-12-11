@@ -55,6 +55,7 @@
     "check:orbit-elements-browser": "node scripts/check-orbit-elements-browser.mjs",
     "check:orbit-frames": "node scripts/check-orbit-frames.mjs",
     "check:orbit-frames-browser": "node scripts/check-orbit-frames-browser.mjs",
+    "check:orbit-always-visible": "node scripts/check-orbit-always-visible-browser.mjs",
     "check:extended-moons": "node scripts/check-extended-moons.mjs",
     "check:warp:browser": "node scripts/check-warp-browser.mjs",
     "check:warp:crosspage": "node scripts/check-warp-cross-page.mjs",
