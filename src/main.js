@@ -2993,9 +2993,10 @@ export function start(system) {
       line.setAttribute('class', 'bl-lead');
       line.style.display = 'none';
       leadLayer.appendChild(line);
-      // 宽度按中英文字符估算，用于避让；不读 offsetWidth，避免每帧强制回流
-      const est = (s) => [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 12 : 7), 0);
-      const w = Math.max(est(short), note ? est(note) * 0.82 : 0) + 26;
+      // 宽度只在构建时量一次（不是每帧），避让和引线都用真实值。
+      // 之前按字符估算，中文宽度偏大 10px 左右，导致引线起点落在标签外面、
+      // 圆点与天体之间凭空多出一段空隙。
+      const w = Math.max(20, el.getBoundingClientRect().width);
       // 全景档所有近邻恒星都投影到太阳附近，卫星系统内卫星群也挤成一团：
       // 避让时优先保留中心天体 / 锚点与有名有姓的深空天体，普通成员让位。
       // 非银河系页里「无 orbit 且无 parent」的就是该子系统中心天体（木星、地球…）。
@@ -3113,22 +3114,22 @@ export function start(system) {
       row.el.style.display = '';
       row.el.classList.toggle('flip', put.flip);
       row.el.style.transform = `translate(${Math.round(put.x)}px, ${Math.round(put.y)}px)`;
-      // 引线从标签朝向天体那一侧的边缘中点出发，直连天体真实屏幕点；
-      // 终点在球体/展示物半径处收住，不穿进球面。标签紧贴时这段线很短，
-      // 名字就像贴着天体；被避让上下错开时线仍精确指向本体。
-      const midX = put.x + row.w * 0.5;
-      const midY = put.y + row.h * 0.5;
-      const toRight = bodyX >= midX;
-      const ex = toRight ? put.x + row.w : put.x;
-      const ey = midY;
-      const dx = bodyX - ex, dy = bodyY - ey;
+      // 用户把标签里的圆点当成天体标记，所以引线必须从圆点中心出发。
+      // 圆点始终在靠天体的一端：非 flip 时标签在天体右侧、圆点在左端；
+      // flip 时标签在左侧、CSS row-reverse 把圆点翻到右端。之前的版本
+      // 圆点固定在左端、引线却从另一侧出发，看起来就像名字和天体隔了
+      // 一整行字的距离——这才是反复调偏移量都解决不了的真正原因。
+      const dotX = put.flip ? Math.round(put.x) + row.w - 9 : Math.round(put.x) + 9;
+      const dotY = put.y + row.h * 0.5;
+      const dx = bodyX - dotX, dy = bodyY - dotY;
       const len = Math.hypot(dx, dy);
       if (len < 2) { row.line.style.display = 'none'; continue; }
+      // 终点收到球体/展示物半径处，不穿进球面；小天体时几乎直达本体。
       const k = Math.max(0, (len - Math.min(Math.max(pxR, showcaseR), 12)) / len);
-      row.line.setAttribute('x1', ex.toFixed(1));
-      row.line.setAttribute('y1', ey.toFixed(1));
-      row.line.setAttribute('x2', (ex + dx * k).toFixed(1));
-      row.line.setAttribute('y2', (ey + dy * k).toFixed(1));
+      row.line.setAttribute('x1', dotX.toFixed(1));
+      row.line.setAttribute('y1', dotY.toFixed(1));
+      row.line.setAttribute('x2', (dotX + dx * k).toFixed(1));
+      row.line.setAttribute('y2', (dotY + dy * k).toFixed(1));
       row.line.style.display = '';
     }
   }

@@ -252,3 +252,18 @@
 - 断言更新：`check:warp` 的"倒放倍数 = 下钻倍数倒数"改为"终点距离钳制 1.5~6 倍"；`check:warp-reversible-browser` 同口径。新增 `check:warp-zoom-pace-browser`（`check:warp-zoom-pace`）。
 
 **验证**：`npm run build` 通过；新脚本 **9/9**——上浮终点 **1989**（目标页 2000，比值 0.99）、距离序列单调无震荡、切页无跳变；慢放行为实测：人为把预热拖到 4 秒后，动画进度每秒只推进 0.073（正常 0.2）。跃迁全套 `check:warp` / `browser` / `crosspage` / `reversible` / `level-nav-warp` 全过。
+
+---
+
+## 15. 名字贴体：找到反复修不好的真正原因
+
+**问题**：用户多次反馈"天体和名字间隔很远"，此前几轮都在调偏移量（隐藏阈值、off 上限、引线长度），始终没解决。
+
+**诊断**（真实 Chrome CDP 量 DOM 矩形）：标签里的 `.bl-dot` 会被用户自然当成"天体标记"，但旧版 CSS **没有 `.bl-item.flip` 样式**——当避让把标签放到天体左侧时，圆点仍固定在标签左端（远离天体的那一端），引线却从标签右端出发。于是从用户看到的圆点到真实天体，隔着**整个标签宽度 + 偏移**：土卫·2005-S4 实测标签左边缘 x=561、引线起点 x=667、天体在 x=673，圆点到天体超过 100px；长名字越宽越明显。次要问题：标签宽度按字符估算，中文偏大约 10px，引线起点落在标签边缘之外；引线起点用标签边缘中点而非圆点中心。
+
+**改动**：
+- `src/style.css`：新增 `.bl-item.flip { flex-direction: row-reverse; padding: 0 6px 0 7px; }`，圆点永远翻到靠近天体的一端。
+- `src/main.js`：`buildBodyLabels` 改为**构建时量一次真实宽度**（不再按字符估算）；`updateLabels` 引线起点改为**圆点中心**（非 flip 左端内缩 9px、flip 右端内缩 9px，含 border），与 `transform` 取整保持一致。
+- 新增 `scripts/check-label-attachment-browser.mjs`（`check:label-attachment`）：真实浏览器验证圆点与引线起点重合（≤2px）、圆点在靠近天体的一端、圆点到天体 ≤45px，并在滚轮缩放 / 档位切换后复测。
+
+**验证**：`npm run build` 通过；新脚本 **27/27**，土星 / 太阳系 / 银河系三页及各自缩放后全过，圆点→天体最大距离从 100+px 降到 **26~32px**（含大球体边缘与彗发展示物半径）；截图确认左右两侧长名字标签的圆点均贴住天体。原有 `check:moon-orbit-labels`、`check:orbit-frames-browser`、`check:orbit-elements`、`check:extended-moons`、`check:orbits` 全部回归通过。
