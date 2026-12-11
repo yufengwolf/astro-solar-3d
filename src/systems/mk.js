@@ -1,4 +1,4 @@
-import { REAL } from '../data/bodies-real.js';
+import { REAL, CORE_MOON_FRAMES } from '../data/bodies-real.js';
 import { EXTENDED_MOONS } from '../data/moons-extended.js';
 
 // 扩展卫星（JPL 全量）与核心 REAL 合并为一个查找表，
@@ -39,6 +39,16 @@ export function mk(id, name, opts = {}) {
     // 透传真实升交点经度 Ω：行星已升级为 JPL J2000 六根数（node/argPeri/M0）。
     // 卫星未定义 node 时仍为 0，行为不变。opts.orbit 只覆写颜色/透明度等显示项。
     base.orbit = { node: 0, ...r.orbit, showLine: true, ...(opts.orbit || {}) };
+
+    // 轨道参考面收口：equatorial / Laplace 的 i 相对中心天体赤道面，
+    // 场景里必须叠加父行星轴倾角，才能与本体的轴倾斜环系共面。
+    // ecliptic（不规则/被捕获卫星）保持原样，不叠加。
+    const frame = base.orbit.frame ?? CORE_MOON_FRAMES[id] ?? 'ecliptic';
+    base.orbit.frame = frame;
+    if (frame === 'equatorial' || frame === 'Laplace') {
+      const parentTilt = ALL_REAL[opts.parent]?.axialTilt ?? 0;
+      if (parentTilt) base.orbit.frameTilt = parentTilt;
+    }
   }
 
   const { orbit, noOrbit, ...rest } = opts;

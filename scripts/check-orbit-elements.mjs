@@ -26,7 +26,7 @@ const near = (a, b, eps, label) =>
   assert.ok(Math.abs(a - b) < eps, `${label}: ${a} vs ${b} (Δ=${Math.abs(a - b)})`);
 
 // JPL Planetary Satellite Mean Elements（经 astronomersatlas.com 转载，值与源发布一致）
-// [Ω(deg), ω(deg), M(deg)]；frame 仅作记录（Laplace/equatorial/ecliptic），渲染统一相对父天体
+// [Ω(deg), ω(deg), M(deg)]；参考面由 CORE_MOON_FRAMES 标注，规则卫星渲染时叠加父天体轴倾角
 const SAT = {
   moon:[125.08,318.15,135.27], phobos:[169.2,216.3,189.7], deimos:[54.3,0,205],
   metis:[0,0,166], adrastea:[0,0,214.5], amalthea:[282.9,180.1,310.6], thebe:[340.4,26.6,182.1],

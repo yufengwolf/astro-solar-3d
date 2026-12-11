@@ -201,3 +201,22 @@
 - 顺手修正两处过时静态断言（非本轮功能回归）：`check-warp.mjs` 同步 `navigateWithWarp` 的 async 签名与滚轮 `ask=true` 调用；`check-warp-cross-page.mjs` 首页卡片数 9→8（上轮删银河系大卡片后的遗留）。
 
 **验证**：`npm run build` 通过；`check:moon-orbit-labels` **42/42**（E 组 9 项：滚轮弹窗/停留/静音 + 按钮免确认/直接导航）；跃迁全套 `check:warp`、`check:warp:browser`、`check:warp:crosspage`、`check:warp:reversible`、`check:level-nav-warp` 全过；静态自检 extended-moons/orbit-elements/deeplinks/orbits/stars 全过。
+
+---
+
+## 12. 规则卫星轨道面与行星环系共面（含土星光环）
+
+**问题**：用户看到土星光环与近土卫星轨道明显不在同一平面，环面倾斜约 26.7°、卫星轨道却贴水平，视觉上互相交叉。
+
+**根因**：JPL 的规则卫星轨道倾角 `i` 是相对**中心天体赤道面/拉普拉斯面**给出的，而渲染把 `inc` 一律当成相对场景 XZ（黄道）面；环却按土星 26.73° 轴倾单独倾斜，于是两者错开。被捕获的不规则卫星（土卫八/九、北欧群、希玛利亚群等）JPL 给的才是黄道面参考，不能一起倾斜。
+
+**改动**：
+- `src/data/bodies-real.js`：新增 `CORE_MOON_FRAMES` 参考面标注（木星内+伽利略、土星内+主卫星、天王星内、海王星内+海卫一、冥王星/火星卫星共 40+ 颗）；土卫八、土卫九、希玛利亚群、逆行群等不规则卫星**故意不列**，保持黄道面参考。
+- `src/systems/mk.js`：按 `frame` 与父天体 `axialTilt` 注入 `orbit.frameTilt`；`ecliptic` 一律不叠加。
+- `src/systems/extended-moons.js`：把扩展卫星数据里已有的 JPL `frame` 字段透传到 `def.orbit.frame`（土星 9 颗 + 天王星 13 颗为赤道/拉普拉斯面，其余为黄道面）。
+- `src/bodies.js`：`createBody` 对 `frameTilt≠0` 的轨道把 `group` 旋转改为 ZYX 序、`R = Rz(frameTilt)·Ry(Ω)`，让轨道面、轨道线和沿轨运动的本体**整组一起倾斜**；轨道线加 `userData.bodyId` 便于 CDP 按天体核对。
+- 新增 `scripts/check-orbit-frames.mjs`（`check:orbit-frames`）与 `scripts/check-orbit-frames-browser.mjs`（`check:orbit-frames-browser`），分别验证参考面换算链路/矩阵几何与真实渲染矩阵。
+
+**验证**：`npm run build` 通过；`check:orbit-frames` **1040 项断言全过**；`check:orbit-frames-browser` **36/36**——实拍核对土星环面 26.73°、14 颗土星规则卫星轨道面与环面夹角恰等于各自 `inc`（最大 1.566° 即土卫一真实倾角）、土卫八/九保持黄道面参考（与环面 >15°）、木星与天王星规则卫星同理，且所有卫星本体仍落在自己轨道面上（没和轨道线脱节）；`check:moon-orbit-labels` 42/42、轨道六根数/扩展卫星/尺度以外的静态自检与浏览器回归全过。
+
+**遗留（既有问题，与本次改动无关）**：`npm run check`（`check-scale.mjs`）仍有 14 条警告，为天王星/土星内卫星真实轨道半径落在为可见性而夸大的行星环外沿内；本次只改轨道面朝向，未改半径与尺寸。

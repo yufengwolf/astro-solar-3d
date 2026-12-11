@@ -62,6 +62,9 @@ function moonDef(m) {
       opacity: lineOpacity,
       color: retro ? 0xa88f9c : color,
       group: m.group,
+      // JPL 表头标注的参考面：equatorial / Laplace 需叠加父行星轴倾角，
+      // ecliptic（不规则群）保持相对黄道面的原始朝向。
+      frame: m.frame,
     },
     cameraOffset: Number(cameraOffset.toFixed(1)),
     info,

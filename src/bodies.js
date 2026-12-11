@@ -47,8 +47,9 @@ export function orbitPoint(a, e, E) {
  * 构建天体节点。
  *
  * 层级（无 orbitPivot：椭圆运动每帧直接写位置，不再靠绕轴旋转）：
- *   group  —— rotation.y = 升交点经度 node
- *     plane —— rotation.x = 轨道倾角 inc（轨道面）
+ *   group  —— rotation.y = 升交点经度 node；orbit.frameTilt≠0 时改用 ZYX 序，
+ *             额外绕 Z 叠加父行星轴倾角（让赤道面参考的规则卫星与环系共面）
+ *     plane —— rotation.x = 轨道倾角 inc（轨道面，参考系见 orbit.frame）
  *       orbitLine —— 椭圆环（node.orbitLine 供视图按卫星群过滤）
  *       mesh      —— 本体，每帧按开普勒方程设 position；自转让 mesh 自己转
  *       anchor    —— 子天体挂点，与 mesh 同位置（跟随公转，不继承本体自转）
@@ -112,7 +113,17 @@ export function createBody(def) {
   const anchor = new THREE.Object3D();
 
   if (def.orbit) {
-    group.rotation.y = (def.orbit.node ?? 0) * DEG;       // Ω 升交点经度
+    // 参考面换算：JPL 规则卫星的 i 相对中心天体赤道面，而场景的 XZ 平面
+    // 是黄道面；不叠加轴倾角时轨道会贴水平、与倾斜 26.73° 的环系交叉。
+    // ZYX 序使 group 的 R = Rz(frameTilt)·Ry(Ω)，把 Ω+i+ω 整组一起倾斜，
+    // 轨道线与沿轨运动的本体同步，不会错位。不规则卫星 frameTilt=0，原样。
+    const frameTilt = (def.orbit.frameTilt ?? 0) * DEG;
+    if (frameTilt) {
+      group.rotation.order = 'ZYX';
+      group.rotation.set(0, (def.orbit.node ?? 0) * DEG, frameTilt);
+    } else {
+      group.rotation.y = (def.orbit.node ?? 0) * DEG;     // Ω 升交点经度
+    }
     plane.rotation.x = (def.orbit.inc ?? 0) * DEG;        // i 轨道倾角
     // ω 近星点幅角：轨道面内的旋转。Three.js 默认欧拉序 XYZ 给出
     // R = Rx(i)·Ry(ω)，即先在轨道面内转 ω，再把整面倾斜 i，
@@ -123,6 +134,7 @@ export function createBody(def) {
     if (mesh) plane.add(mesh);
     if (def.orbit.showLine !== false) {
       orbitLine = makeOrbitLine(def.orbit.a, def.orbit.e ?? 0, def.orbit.color, def.orbit.opacity);
+      orbitLine.userData.bodyId = def.id; // 供 CDP 按天体核对轨道面朝向
       plane.add(orbitLine);
     }
   } else {

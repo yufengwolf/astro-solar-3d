@@ -17,7 +17,8 @@
  *   orbit.aAU           轨道半长轴（天文单位），行星用
  *   orbit.aKm           轨道半长轴（km），卫星用
  *   orbit.e             轨道偏心率（0 = 正圆）
- *   orbit.inc           轨道倾角（度）；行星相对黄道面，卫星相对中心天体赤道面／拉普拉斯面
+ *   orbit.inc           轨道倾角（度）；行星与被捕获的不规则卫星相对黄道面，
+ *                        规则卫星相对中心天体赤道面／拉普拉斯面（见 CORE_MOON_FRAMES）
  *   orbit.node          升交点经度 Ω（度），J2000 黄道坐标系；缺省 0
  *   orbit.argPeri       近日点幅角 ω（度）= ϖ − Ω；决定椭圆长轴在天球上的朝向
  *   orbit.M0            J2000 历元平近点角（弧度）= L − ϖ；决定第 0 天的相位
@@ -438,3 +439,33 @@ export const REAL = {
     orbit: { aKm: 64738, e: 0.00586, inc: 0.242, node: 114.3, argPeri: 139.3, M0: 5.846853, periodDays: 38.20177 },
   },
 };
+
+/**
+ * 核心卫星轨道参考面（JPL Planetary Satellite Mean Elements 表头标注）。
+ *
+ * 未列出的卫星默认 `ecliptic`：i 相对黄道面，可直接拿 inc 渲染。
+ * 列出的卫星 i 相对**中心天体赤道面**（或近似共面的拉普拉斯面），
+ * 渲染时必须叠加中心天体轴倾角才能和环系共面 —— 这正是土星环与
+ * 土卫一~土卫七看起来不共面的根因。
+ *
+ * 注意`不规则卫星单独处理`：希玛利亚群、土卫九/土卫八、北欧/因纽特群、
+ * 海王星外卫星群、木星逆行群等都是被捕获天体，JPL 给的是黄道面参考，
+ * 一律不在此表中，渲染时保持原样。
+ */
+export const CORE_MOON_FRAMES = Object.fromEntries([
+  // 木星内卫星 + 伽利略卫星：i 相对木星赤道面（轴倾 3.13°）
+  'metis', 'adrastea', 'amalthea', 'thebe', 'io', 'europa', 'ganymede', 'callisto',
+  // 土星内卫星/牧羊犬 + 主卫星：i 相对拉普拉斯面（≈赤道面，轴倾 26.73°）
+  // 土卫八 i=15.47°、土卫九 i=151.78° 是黄道面参考，故意不列
+  'prometheus', 'pandora', 'janus', 'epimetheus', 'mimas', 'enceladus', 'tethys',
+  'telesto', 'calypso', 'dione', 'helene', 'rhea', 'titan', 'hyperion',
+  // 天王星内卫星：i 相对赤道面/拉普拉斯面（轴倾 97.77°）
+  'miranda', 'ariel', 'umbriel', 'titania', 'oberon', 'puck',
+  // 海王星内卫星 + 逆行的海卫一：i 相对赤道面（轴倾 28.32°）
+  // 海卫二 i=7.09° 及更外的不规则群是黄道面参考，故意不列
+  'naiad', 'thalassa', 'despina', 'galatea', 'larissa', 'hippocampus', 'proteus', 'triton',
+  // 冥王星卫星：与卡戎共面（冥王星轴倾 122.53°）
+  'charon', 'styx', 'nix', 'kerberos', 'hydra',
+  // 火星卫星：i 相对火星赤道面（轴倾 25.19°）
+  'phobos', 'deimos',
+].map((id) => [id, 'equatorial']));
