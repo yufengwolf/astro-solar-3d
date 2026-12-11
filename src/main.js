@@ -3363,18 +3363,18 @@ export function start(system) {
           const sunChild = zoomInUrl ?? sunDef?.childSystem;
           if (sunChild) {
             // 下钻走飞行过渡：镜头真实飞向太阳（下一级系统的中心），落定瞬间导航。
-            navigateWithWarp(sunChild, flyTargetFor(sunDef, 'sun'));
+            navigateWithWarp(sunChild, flyTargetFor(sunDef, 'sun'), 1, true);
           }
         }
       } else if (e.deltaY > 0 && d >= controls.maxDistance * 0.985) {
         // 往外滚到本档最外边界才切回上一档，沿用既有 zoomOutTo「到顶即退出」约定。
         if (currentTier > 0) warpToTier(currentTier - 1);
-        else if (zoomOutUrl) navigateWithWarp(zoomOutUrl, null, -1);
+        else if (zoomOutUrl) navigateWithWarp(zoomOutUrl, null, -1, true);
       }
       return;
     }
     if (zoomOutUrl && d >= controls.maxDistance * 0.985 && e.deltaY > 0) {
-      navigateWithWarp(zoomOutUrl, null, -1);
+      navigateWithWarp(zoomOutUrl, null, -1, true);
     }
   }, { passive: true });
 

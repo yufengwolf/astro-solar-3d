@@ -20,7 +20,7 @@ console.log('=== warp.js / warp-field.js 模块契约 ===');
 const warp = read('src/warp.js');
 const field = read('src/warp-field.js');
 has(warp, /export function createWarp/, '导出 createWarp 页内跃迁控制器');
-has(warp, /export function navigateWithWarp/, '导出 navigateWithWarp 跨页出场');
+has(warp, /export async function navigateWithWarp/, '导出 navigateWithWarp 跨页出场');
 has(warp, /export function warpArrive/, '导出 warpArrive 首帧收尾');
 has(warp, /import \{ createWarpField \} from '\.\/warp-field\.js'/, '接入真实 3D 星场飞驰层');
 has(warp, /activeWarp\?\.pulse\(OUT_MS \/ 1000, go, direction\)/, '跨页出场调用当前 3D 星场完整飞驰并在末帧导航（带方向）');
@@ -74,7 +74,7 @@ has(warp, /controls\.target\.lerpVectors\(S\.flyFrom\.target, S\.flyTo\.target, 
 has(warp, /camera\.lookAt\(controls\.target\)/, '飞行期间相机始终看向移动中的目标');
 has(warp, /get flying\(\) \{ return S\.active && S\.mode === 'fly'; \}/, '暴露 flying 标志供 main.js 让路');
 has(warp, /activeWarp = \{[\s\S]*?pulse,[\s\S]*?flyTo,[\s\S]*?getPose:/, '跨页出口暴露 pulse / flyTo / getPose（记录边轨迹起点）');
-has(warp, /export function navigateWithWarp\(url, flyTo/, 'navigateWithWarp 接受飞行终点参数');
+has(warp, /export async function navigateWithWarp\(url, flyTo/, 'navigateWithWarp 接受飞行终点参数');
 has(warp, /const flight = flyTo\s*\?\?[\s\S]*?levelFlightResolver[\s\S]*?: null\)/, '飞行终点取显式参数或层级解析器');
 has(warp, /flight\s*\?\s*activeWarp\?\.flyTo\?\.\(\{ \.\.\.flight, onDone: go, direction \}\)\s*:\s*activeWarp\?\.pulse/, '有飞行终点走 flyTo（带方向），否则走 pulse');
 has(warp, /export function setLevelFlightResolver/, '层级飞行解析器可注入（层级导航也有相机衔接）');
@@ -83,7 +83,7 @@ has(main, /obj\.getWorldPosition\(wp\)/, '飞行终点取目标天体真实世�
 has(main, /dir\.normalize\(\)\.multiplyScalar\(followDistance\(def\)\)/, '飞行终点偏移复用 followDistance 取景公式');
 has(main, /navigateWithWarp\(\s*universeHref\(e\.def\.stellarSystem \?\? e\.def\.id\) \?\? e\.def\.childSystem,\s*flyTargetFor\(e\.def, e\.id\)/, '菜单下钻走飞行过渡');
 has(main, /navigateWithWarp\(\s*universeHref\(def\.stellarSystem \?\? def\.id\) \?\? def\.childSystem,\s*flyTargetFor\(def, def\.id\)/, '信息卡下钻走飞行过渡');
-has(main, /navigateWithWarp\(sunChild, flyTargetFor\(sunDef, 'sun'\)\)/, '滚轮最内档下钻走飞行过渡');
+has(main, /navigateWithWarp\(sunChild, flyTargetFor\(sunDef, 'sun'\), 1, true\)/, '滚轮最内档下钻走飞行过渡并询问确认');
 has(main, /if \(follow && !warp\.flying\) updateFollow\(dtSec\)/, '飞行期间让路 updateFollow');
 has(main, /if \(flying && !warp\.flying\)/, '飞行期间让路 flying lerp');
 has(main, /if \(warp\.flying\) \{/, '飞行期间让路 controls.update 与天球分支');
@@ -96,8 +96,8 @@ has(field, /writeStar\(i, dir > 0 \? tail : -tail\)/, '拖尾方向随 dir 翻�
 has(warp, /direction: 1,/, '状态含跃迁方向 direction');
 has(warp, /function pulse\(seconds = 5, onDone = null, direction = 1\)/, 'pulse 接受方向参数');
 has(warp, /S\.direction = opts\.direction \?\? 1/, 'start/flyTo 设置方向');
-has(warp, /export function navigateWithWarp\(url, flyTo, direction = 1\)/, 'navigateWithWarp 接受方向参数');
-has(main, /navigateWithWarp\(zoomOutUrl, null, -1\)/, '向上回（zoomOutUrl）传 direction=-1 缩小');
+has(warp, /export async function navigateWithWarp\(url, flyTo, direction = 1, ask = false\)/, 'navigateWithWarp 接受方向与滚轮确认参数');
+has(main, /navigateWithWarp\(zoomOutUrl, null, -1, true\)/, '滚轮向上回（zoomOutUrl）传 direction=-1 且请求确认');
 
 console.log('=== nav.js 接线 ===');
 const nav = read('src/nav.js');

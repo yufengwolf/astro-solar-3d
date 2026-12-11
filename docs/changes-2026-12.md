@@ -187,3 +187,17 @@
 - `scripts/check-moon-orbit-labels-browser.mjs` B 组：期望方向从 `TOP_VIEW` 改为默认倾斜 `[0, 0.42, 1]`，断言"相机落在默认倾斜机位"，其余（轨道全显、名字贴体、弹窗）不变。
 
 **验证**：`npm run build` 通过；`check:moon-orbit-labels` **42/42**（B 组 16 项倾斜机位/轨道全显，C+D 名字贴体，C2 换视角，E 弹窗）；静态自检 extended-moons/orbit-elements/deeplinks/orbits/stars 全过。真实截图确认：土星北欧群与木星全景均呈椭圆透视、有立体纵深，名字大量显示且紧贴光点。
+
+---
+
+## 11. 跨层确认只在滚轮缩放时提示（按钮主动导航免打扰）
+
+**问题**：用户反馈跨层确认弹窗不该在所有跨层场景都弹——点击按钮（面包屑 / ↑↓ / 宇宙地图 / 天体下钻）是主动行为，不需要再问；只有滚轮缩放到边界、容易误触回退时才应提示。
+
+**改动**：
+- `src/warp.js`：`navigateWithWarp(url, flyTo, direction, ask=false)` 新增第四参数 `ask`，仅当 `ask=true` 且注入了确认器时才弹窗；按钮 / 链接调用默认 `false` 直接放行。
+- `src/main.js`：滚轮缩放跨层的三处调用（最内档放大下钻、TIERS 页缩到最外回上层、非 TIERS 页缩到最外回上层）传 `ask=true`；信息卡按钮 / 星座按钮 / nav.js 的面包屑与 ↑↓ 均不改，保持免确认。
+- `scripts/check-moon-orbit-labels-browser.mjs` E 组：拆成"滚轮越界弹确认（返回 / 停留 / 本次不再提示）"与"按钮点击不弹窗且直接导航"两组断言。
+- 顺手修正两处过时静态断言（非本轮功能回归）：`check-warp.mjs` 同步 `navigateWithWarp` 的 async 签名与滚轮 `ask=true` 调用；`check-warp-cross-page.mjs` 首页卡片数 9→8（上轮删银河系大卡片后的遗留）。
+
+**验证**：`npm run build` 通过；`check:moon-orbit-labels` **42/42**（E 组 9 项：滚轮弹窗/停留/静音 + 按钮免确认/直接导航）；跃迁全套 `check:warp`、`check:warp:browser`、`check:warp:crosspage`、`check:warp:reversible`、`check:level-nav-warp` 全过；静态自检 extended-moons/orbit-elements/deeplinks/orbits/stars 全过。

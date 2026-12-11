@@ -153,7 +153,7 @@ const check = (cond, msg) => { if (!cond) { console.log(`  [FAIL] ${msg}`); bad+
     await sleep(1200);
     const marked = await ev(c, `document.querySelectorAll('a.home-card[data-warp]').length`);
     console.log(`  带跃迁标记的卡片: ${marked}`);
-    check(marked >= 9, '首页卡片都已标记 data-warp');
+    check(marked >= 8, '首页卡片都已标记 data-warp');
 
     // 首页无 3D 星场（无 activeWarp），卡片走「直接导航 + 静态遮罩收尾」：
     // 不能干等 5 秒（无动画可播），也不该有第二段动画。

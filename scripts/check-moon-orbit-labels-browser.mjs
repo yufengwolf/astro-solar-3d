@@ -4,7 +4,7 @@
  *   A. 四颗巨行星的每颗卫星都有可见轨道线（按群透明度，不再只画内卫星）；
  *   B. ?view= 只切取景范围，相机保持默认倾斜机位（约 23°，有立体感），轨道线全显；
  *   C+D. 全景档大量标名、引线终点落在天体真实屏幕点附近、换视角显示不同名字；
- *   E. 跨层进出的确认弹窗（进入 / 返回 / 停留 / 本次不再提示）。
+ *   E. 跨层确认只在滚轮缩放到边界时弹（返回 / 停留 / 本次不再提示），按钮点击主动导航不弹。
  */
 const CDP = 'http://127.0.0.1:9222';
 const BASE = 'http://127.0.0.1:8123';
@@ -180,7 +180,7 @@ console.log('\n=== C2. 换视角切换显示的名字 ===');
 }
 
 // E. 跨层导航确认弹窗（进入 + 返回 + 本次不再提示）
-console.log('\n=== E. 跨层确认弹窗 ===');
+console.log('\n=== E. 跨层确认（仅滚轮越界弹，按钮免确认）===');
 {
   const tab = await openTab(`${BASE}/jupiter.html?debug=1`);
   const expr = `(() => ({ has: !!document.querySelector('.nav-confirm-overlay'),
@@ -215,14 +215,20 @@ console.log('\n=== E. 跨层确认弹窗 ===');
   check('E 组静音流程无 JS 异常', tab2.errors.length === 0, tab2.errors.slice(0, 2).join(' | '));
   await fetch(`${CDP}/json/close/${tab2.tab.id}`); tab2.ws.close();
 
-  // 进入弹窗：太阳系页点"下一级"下拉里的木星系统，验证 direction>0 文案
+  // 按钮点击 = 主动行为：太阳系页点"下一级"下拉里的木星系统，应直接导航、不弹确认框
   const tab3 = await openTab(`${BASE}/solar.html?debug=1`);
   const clicked = await tab3.send('Runtime.evaluate', { expression: `(()=>{const b=[...document.querySelectorAll('.un-dd-item')].find(e=>e.textContent.includes('木星系统'));if(b){b.click();return true}return false})()`, returnByValue: true });
-  await new Promise(r => setTimeout(r, 1200));
-  const enter = await evalJSON(tab3, expr);
-  check('点击下钻项弹"进入"确认框', clicked.result?.value === true && enter.has && /进入/.test(enter.title) && /前往/.test(enter.go), JSON.stringify(enter));
-  check('下钻确认时 URL 未跳走', /solar\.html/.test(enter.url || ''), enter.url || '');
-  check('E 组进入流程无 JS 异常', tab3.errors.length === 0, tab3.errors.slice(0, 2).join(' | '));
+  await new Promise(r => setTimeout(r, 900));
+  const clickState = await evalJSON(tab3, expr);
+  check('点击下钻项不弹确认框', clicked.result?.value === true && !clickState.has, JSON.stringify(clickState));
+  // 飞行过渡要几秒才真正导航，轮询等待 URL 变化（最多 10s）
+  let landed = clickState;
+  for (let i = 0; i < 20 && !/jupiter\.html/.test(landed.url || ''); i++) {
+    await new Promise(r => setTimeout(r, 500));
+    landed = await evalJSON(tab3, expr);
+  }
+  check('点击下钻直接前往目标页', /jupiter\.html/.test(landed.url || ''), landed.url || '');
+  check('E 组按钮导航无 JS 异常', tab3.errors.length === 0, tab3.errors.slice(0, 2).join(' | '));
   await fetch(`${CDP}/json/close/${tab3.tab.id}`); tab3.ws.close();
 }
 
