@@ -1,15 +1,16 @@
 /**
- * 轨道参考面自检：规则卫星叠加轴倾角、不规则卫星保持黄道面。
+ * 轨道参考面自检：数据层保留 JPL 真实参考面，渲染主视图统一黄道面。
  *
- * 背景（2026-12-11）：用户发现土星光环与近土卫星轨道 visibly 不共面。
- * 根因是 JPL 的规则卫星 i 相对赤道面/拉普拉斯面，而场景把 inc 一律
- * 当作相对 XZ（黄道）面渲染，环却按 26.73° 轴倾倾斜，两者交叉。
- * 本脚本验证 mk()/bodies.js 的参考面换算链路：
- *  1. 核心规则卫星（CORE_MOON_FRAMES）拿到父行星轴倾角 frameTilt；
- *  2. 被捕获的不规则卫星（土卫八/九、希玛利亚群、北欧群…）保持 ecliptic；
- *  3. 扩展卫星的 frame 字段透传，equatorial/Laplace 才叠加轴倾角；
- *  4. 用 THREE 矩阵模拟 bodies.js 的旋转，验证规则卫星轨道面与环面
- *     夹角恰为 inc，不规则卫星相对黄道面夹角恰为 inc（区别处理生效）。
+ * 背景（2026-12-11/12）：先修过"规则卫星叠加轴倾角与环共面"，但用户看到
+ * 土星整片倾斜、天王星卫星竖成一条线后，明确要求改为"黄道面作为主视图"。
+ * 因此 bodies.js 不再应用 frameTilt，环也平放在 XZ 面；CORE_MOON_FRAMES
+ * 与 frameTilt 仅作为真实物理信息保留，供信息卡展示。
+ * 本脚本验证：
+ *  1. 数据层：核心规则卫星标注 frame 并拿到父行星轴倾角 frameTilt；
+ *  2. 被捕获的不规则卫星仍标 ecliptic（数据准确，不参与渲染）；
+ *  3. 扩展卫星 JPL frame 字段透传无误；
+ *  4. 渲染几何：环面水平、所有卫星轨道面相对黄道面夹角恰为 inc，
+ *     天王星等极端轴倾系统不再竖立。
  */
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -29,13 +30,8 @@ const near = (a, b, eps, label) =>
 function orbitNormal(def) {
   const group = new THREE.Group();
   const plane = new THREE.Group();
-  const tilt = (def.orbit.frameTilt ?? 0) * DEG;
-  if (tilt) {
-    group.rotation.order = 'ZYX';
-    group.rotation.set(0, (def.orbit.node ?? 0) * DEG, tilt);
-  } else {
-    group.rotation.y = (def.orbit.node ?? 0) * DEG;
-  }
+  // 主视图基准 = 黄道面：不应用 frameTilt（数据层标注仍保留在 def.orbit 上）
+  group.rotation.y = (def.orbit.node ?? 0) * DEG;
   plane.rotation.x = (def.orbit.inc ?? 0) * DEG;
   if (def.orbit.argPeri) plane.rotation.y = def.orbit.argPeri * DEG;
   group.add(plane);
@@ -43,10 +39,8 @@ function orbitNormal(def) {
   return new THREE.Vector3(0, 1, 0).transformDirection(plane.matrixWorld);
 }
 
-/** 环面法线：与 bodies.js 的 ring.rotation(-π/2, -tilt, 0) 一致 */
-function ringNormal(tiltDeg) {
-  return new THREE.Vector3(0, 1, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), tiltDeg * DEG);
-}
+/** 环面法线：bodies.js 已平放在 XZ 黄道面 */
+const ringNormal = () => new THREE.Vector3(0, 1, 0);
 const angleDeg = (a, b) => Math.acos(Math.max(-1, Math.min(1, a.dot(b)))) / DEG;
 
 console.log('== 1. 核心规则卫星参考面标注 ==');
@@ -103,28 +97,34 @@ for (const planet of ['jupiter', 'saturn', 'uranus', 'neptune']) {
 const tiltedExtended = EXTENDED_MOONS.filter((m) => m.frame !== 'ecliptic');
 ok(tiltedExtended.length === 22, `赤道面参考扩展卫星 22 颗（土星 9 + 天王星 13），实得 ${tiltedExtended.length}`);
 
-console.log('== 4. 轨道面几何：规则卫星与环共面 ==');
-const saturnRingN = ringNormal(REAL.saturn.axialTilt);
-for (const id of PARENT_OF.saturn) {
-  const def = mk(id, id, { parent: 'saturn' });
-  const n = orbitNormal(def);
-  const angle = angleDeg(n, saturnRingN);
-  near(angle, def.orbit.inc, 1e-6, `${id} 轨道面↔环面夹角`);
-  ok(angle < 2, `${id} 轨道面贴近环面（${angle.toFixed(3)}° < 2°）`);
+console.log('== 4. 主视图几何：环与所有卫星轨道均以黄道面为基准 ==');
+const eclipticN = new THREE.Vector3(0, 1, 0);
+// 相对 +Y 的极角 = acos(n.y)，不受 Ω/ω 影响，逆行卫星也能精确验证
+const polarDeg = (n) => Math.acos(Math.max(-1, Math.min(1, n.y))) / DEG;
+near(angleDeg(ringNormal(), eclipticN), 0, 1e-9, '土星/天王星环面平放在黄道面');
+for (const [parent, ids] of Object.entries(PARENT_OF)) {
+  for (const id of ids) {
+    const def = mk(id, id, { parent });
+    near(polarDeg(orbitNormal(def)), def.orbit.inc, 1e-6, `${id} 轨道面↔黄道面夹角`);
+    // 海卫一 inc=156.865° 是真实逆行，轨道面本就偏离黄道 23°，不套"水平"断言
+    if (def.orbit.inc < 10) {
+      ok(Math.abs(orbitNormal(def).y) > 0.99, `${id} 主视图轨道呈水平椭圆（未竖立）`);
+    }
+  }
 }
-// 土卫八/九保持黄道面参考：与环面明显不共面（区别处理）
-for (const id of ['iapetus', 'phoebe']) {
-  const def = mk(id, id, { parent: 'saturn' });
-  const angle = angleDeg(orbitNormal(def), saturnRingN);
-  ok(angle > 20, `${id} 不规则卫星保持黄道面参考（与环面 ${angle.toFixed(1)}°）`);
-  near(angleDeg(orbitNormal(def), new THREE.Vector3(0, 1, 0)), def.orbit.inc, 1e-6,
-    `${id} 相对黄道夹角仍为 inc`);
+// 不规则卫星同样按黄道面渲染（数据层 ecliptic 标注不变，渲染层不再区分）
+for (const [id, parent] of Object.entries({
+  iapetus: 'saturn', phoebe: 'saturn', ymir: 'saturn',
+  himalia: 'jupiter', ananke: 'jupiter', nereid: 'neptune', sycorax: 'uranus',
+})) {
+  const def = mk(id, id, { parent });
+  near(polarDeg(orbitNormal(def)), def.orbit.inc, 1e-6, `${id} 相对黄道夹角 = inc`);
 }
-// 天王星规则卫星：叠加 97.77° 轴倾后与天王星环面/赤道面共面
-const uranusRingN = ringNormal(REAL.uranus.axialTilt);
+// 天王星极端轴倾（97.77°）不再让规则卫星竖成一条线
 for (const id of PARENT_OF.uranus) {
   const def = mk(id, id, { parent: 'uranus' });
-  near(angleDeg(orbitNormal(def), uranusRingN), def.orbit.inc, 1e-6, `${id} 天王星规则卫星共面`);
+  const y = orbitNormal(def).y;
+  ok(y > 0.99, `${id} 天王星卫星轨道不再竖立（法线 y=${y.toFixed(4)}）`);
 }
 
 console.log('== 5. 逆行表达不被破坏 ==');
@@ -133,7 +133,6 @@ for (const id of ['triton', 'phoebe', 'ananke', 'carme', 'pasiphae', 'sinope']) 
   const def = mk(id, id, { parent });
   ok(def.orbit.inc > 90, `${id} 仍为逆行 (inc=${def.orbit.inc})`);
   ok(def.orbit.periodDays > 0, `${id} 周期为正`);
-  // 叠加参考面后角动量方向仍在黄道面反向半球
   ok(orbitNormal(def).y < 0, `${id} 轨道面法线仍指向黄道面下方`);
 }
 

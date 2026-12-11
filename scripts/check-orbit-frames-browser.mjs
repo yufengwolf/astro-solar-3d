@@ -1,10 +1,11 @@
 /**
- * 轨道参考面浏览器验证（真实 Chrome CDP）：静态断言之外，再核对实际渲染矩阵。
- *  A. 土星环面相对黄道面倾斜 ≈26.73°；
- *  B. 核心规则卫星轨道线与环面夹角 ≈ 其 inc（<2°）；
- *  C. 不规则卫星（土卫八/九）保持黄道面参考，与环面明显不共面；
- *  D. 木星/天王星规则卫星与各自赤道面共面；
- *  E. 卫星本体世界坐标仍落在其轨道面上（整组倾斜，轨道线没和位置脱节）。
+ * 主视图基准浏览器验证（真实 Chrome CDP）：核对实际渲染矩阵。
+ *  A. 土星环面平放在黄道面（≈0°）；
+ *  B. 核心规则卫星轨道线与环面夹角 ≈ 其 inc（<2°，呈水平椭圆）；
+ *  C. 不规则卫星（土卫八/九）同样按黄道面渲染，不再特殊竖起；
+ *  D. 木星/天王星规则卫星相对黄道面夹角 ≈ inc；
+ *  E. 天王星极端轴倾系统不再竖成一条线；
+ *  F. 卫星本体世界坐标仍落在其轨道面上（轨道线没和位置脱节）。
  */
 const CDP = 'http://127.0.0.1:9222';
 const BASE = 'http://127.0.0.1:8123';
@@ -99,7 +100,7 @@ console.log('=== A-C. 土星环面 / 规则卫星 / 不规则卫星 ===');
   const tab = await openTab(`${BASE}/saturn.html?debug=1&view=all`);
   const d = await evalJSON(tab, EVAL);
   check('页面状态可读', !d.noScene && d.bodies > 250, JSON.stringify({ noScene: d.noScene, bodies: d.bodies }));
-  check('土星环面相对黄道面倾斜 ≈26.73°', d.ringTilt != null && Math.abs(d.ringTilt - 26.73) < 0.6,
+  check('土星环面平放在黄道面（≈0°）', d.ringTilt != null && d.ringTilt < 0.6,
     `ringTilt=${d.ringTilt}`);
   const ring = d.ringNormal || [];
   let worst = 0, worstId = '';
@@ -112,7 +113,7 @@ console.log('=== A-C. 土星环面 / 规则卫星 / 不规则卫星 ===');
   console.log(`  最大偏差：${worstId} ${worst.toFixed(3)}°`);
   for (const id of ['iapetus', 'phoebe']) {
     const a = angleOf(d, id, ring);
-    check(`${id} 不规则卫星与环面不共面（黄道面参考）`, a != null && a > 15, `angle=${a?.toFixed(2)}°`);
+    check(`${id} 不规则卫星同样以黄道面为主视图`, a != null && a < 35, `angle=${a?.toFixed(2)}°`);
   }
   const bad = (d.lines || []).filter(l => l.gap > 0.03);
   check('所有卫星本体仍落在其轨道面上', (d.lines || []).length > 250 && bad.length === 0,
@@ -121,20 +122,24 @@ console.log('=== A-C. 土星环面 / 规则卫星 / 不规则卫星 ===');
   await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
 }
 
-console.log('\n=== D. 木星 / 天王星规则卫星 ===');
-for (const [page, center, incMap] of [
-  ['jupiter', 3.13, { io: 0.05, europa: 0.47, ganymede: 0.2, callisto: 0.192, metis: 0.06, thebe: 1.076 }],
-  ['uranus', 97.77, { miranda: 4.34, ariel: 0.04, umbriel: 0.13, titania: 0.08, oberon: 0.07, cordelia: 0.2 }],
+console.log('\n=== D+E. 木星 / 天王星规则卫星（黄道面主视图）===');
+for (const [page, incMap] of [
+  ['jupiter', { io: 0.05, europa: 0.47, ganymede: 0.2, callisto: 0.192, metis: 0.06, thebe: 1.076 }],
+  ['uranus', { miranda: 4.34, ariel: 0.04, umbriel: 0.13, titania: 0.08, oberon: 0.07, cordelia: 0.2 }],
 ]) {
   const tab = await openTab(`${BASE}/${page}.html?debug=1&view=all`);
   const d = await evalJSON(tab, EVAL);
-  // 赤道面法线 = Rz(轴倾角)·+Y
-  const t = center * Math.PI / 180;
-  const eqN = [-Math.sin(t), Math.cos(t), 0];
+  // 主视图基准 = 黄道面 +Y，不再跟随行星轴倾
+  const eclipticN = [0, 1, 0];
   for (const [id, inc] of Object.entries(incMap)) {
-    const a = angleOf(d, id, eqN);
-    check(`${page}/${id} 轨道面与赤道面夹角 ≈inc ${inc}°`, a != null && Math.abs(a - inc) < 0.8,
+    const a = angleOf(d, id, eclipticN);
+    check(`${page}/${id} 轨道面与黄道面夹角 ≈inc ${inc}°`, a != null && Math.abs(a - inc) < 0.8,
       `angle=${a?.toFixed(3)}°`);
+    // 天王星轴倾 97.77° 曾让这些轨道竖成一条线，现在法线应接近黄道法线
+    if (page === 'uranus') {
+      const n = d.bodyNormal?.[id];
+      check(`${id} 轨道不再竖立`, n && Math.abs(n[1]) > 0.99, `n=${JSON.stringify(n)}`);
+    }
   }
   const bad = (d.lines || []).filter(l => l.gap > 0.03);
   check(`${page} 卫星本体在轨道面上`, (d.lines || []).length > 10 && bad.length === 0,

@@ -40,9 +40,9 @@ export function mk(id, name, opts = {}) {
     // 卫星未定义 node 时仍为 0，行为不变。opts.orbit 只覆写颜色/透明度等显示项。
     base.orbit = { node: 0, ...r.orbit, showLine: true, ...(opts.orbit || {}) };
 
-    // 轨道参考面收口：equatorial / Laplace 的 i 相对中心天体赤道面，
-    // 场景里必须叠加父行星轴倾角，才能与本体的轴倾斜环系共面。
-    // ecliptic（不规则/被捕获卫星）保持原样，不叠加。
+    // JPL 参考面标注：equatorial / Laplace 的 i 相对中心天体赤道面。
+    // 主视图统一以黄道面为基准（bodies.js 不应用 frameTilt），此处保留
+    // 真实参考面与轴倾角仅供信息卡标注；将来若加"赤道面视图"可直接启用。
     const frame = base.orbit.frame ?? CORE_MOON_FRAMES[id] ?? 'ecliptic';
     base.orbit.frame = frame;
     if (frame === 'equatorial' || frame === 'Laplace') {

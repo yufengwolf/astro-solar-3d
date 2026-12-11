@@ -47,9 +47,8 @@ export function orbitPoint(a, e, E) {
  * 构建天体节点。
  *
  * 层级（无 orbitPivot：椭圆运动每帧直接写位置，不再靠绕轴旋转）：
- *   group  —— rotation.y = 升交点经度 node；orbit.frameTilt≠0 时改用 ZYX 序，
- *             额外绕 Z 叠加父行星轴倾角（让赤道面参考的规则卫星与环系共面）
- *     plane —— rotation.x = 轨道倾角 inc（轨道面，参考系见 orbit.frame）
+ *   group  —— rotation.y = 升交点经度 node
+ *     plane —— rotation.x = 轨道倾角 inc（主视图统一以黄道面 XZ 为基准）
  *       orbitLine —— 椭圆环（node.orbitLine 供视图按卫星群过滤）
  *       mesh      —— 本体，每帧按开普勒方程设 position；自转让 mesh 自己转
  *       anchor    —— 子天体挂点，与 mesh 同位置（跟随公转，不继承本体自转）
@@ -113,17 +112,10 @@ export function createBody(def) {
   const anchor = new THREE.Object3D();
 
   if (def.orbit) {
-    // 参考面换算：JPL 规则卫星的 i 相对中心天体赤道面，而场景的 XZ 平面
-    // 是黄道面；不叠加轴倾角时轨道会贴水平、与倾斜 26.73° 的环系交叉。
-    // ZYX 序使 group 的 R = Rz(frameTilt)·Ry(Ω)，把 Ω+i+ω 整组一起倾斜，
-    // 轨道线与沿轨运动的本体同步，不会错位。不规则卫星 frameTilt=0，原样。
-    const frameTilt = (def.orbit.frameTilt ?? 0) * DEG;
-    if (frameTilt) {
-      group.rotation.order = 'ZYX';
-      group.rotation.set(0, (def.orbit.node ?? 0) * DEG, frameTilt);
-    } else {
-      group.rotation.y = (def.orbit.node ?? 0) * DEG;     // Ω 升交点经度
-    }
+    // 主视图基准 = 黄道面（场景 XZ 面）：所有卫星轨道直接按 inc 画成水平椭圆，
+    // 不再叠加 orbit.frameTilt。该字段仅保留 JPL 参考面标注，供信息卡展示
+    // 真实轴倾，渲染层不应用——否则土星整片倾斜、天王星卫星竖成一条线。
+    group.rotation.y = (def.orbit.node ?? 0) * DEG;       // Ω 升交点经度
     plane.rotation.x = (def.orbit.inc ?? 0) * DEG;        // i 轨道倾角
     // ω 近星点幅角：轨道面内的旋转。Three.js 默认欧拉序 XYZ 给出
     // R = Rx(i)·Ry(ω)，即先在轨道面内转 ω，再把整面倾斜 i，
@@ -152,8 +144,9 @@ export function createBody(def) {
     const inner = def.ring.innerRadius ?? def.size * (def.ring.innerScale ?? 1.24);
     const outer = def.ring.outerRadius ?? def.size * (def.ring.outerScale ?? 2.27);
     ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 64), ringMat);
+    // 环与主视图的卫星轨道基准一致：平放在黄道面 XZ，不再按真实轴倾倾斜。
+    // def.tilt 仍保留在 def 上供信息卡标注，只是不用于渲染朝向。
     ring.rotation.x = -0.5 * Math.PI;
-    ring.rotation.y = (-def.tilt ?? 0) * DEG;
     ring.userData.bodyId = def.id;
     anchor.add(ring);
   }
