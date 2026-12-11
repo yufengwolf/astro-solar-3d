@@ -21,7 +21,9 @@ export function mk(id, name, opts = {}) {
   };
 
   if (r.orbit && !opts.noOrbit) {
-    base.orbit = { ...r.orbit, node: 0, showLine: true, ...(opts.orbit || {}) };
+    // 透传真实升交点经度 Ω：行星已升级为 JPL J2000 六根数（node/argPeri/M0）。
+    // 卫星未定义 node 时仍为 0，行为不变。opts.orbit 只覆写颜色/透明度等显示项。
+    base.orbit = { node: 0, ...r.orbit, showLine: true, ...(opts.orbit || {}) };
   }
 
   const { orbit, noOrbit, ...rest } = opts;

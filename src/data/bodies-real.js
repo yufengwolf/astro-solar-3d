@@ -16,8 +16,17 @@
  *   orbit.aKm           轨道半长轴（km），卫星用
  *   orbit.e             轨道偏心率（0 = 正圆）
  *   orbit.inc           轨道倾角（度）；行星相对黄道面，卫星相对中心天体赤道面／拉普拉斯面
- *   orbit.node          升交点经度（度）；缺省 0
+ *   orbit.node          升交点经度 Ω（度），J2000 黄道坐标系；缺省 0
+ *   orbit.argPeri       近日点幅角 ω（度）= ϖ − Ω；决定椭圆长轴在天球上的朝向
+ *   orbit.M0            J2000 历元平近点角（弧度）= L − ϖ；决定第 0 天的相位
  *   orbit.periodDays    公转周期（天），**始终取正**
+ *
+ * ⚠️ 行星轨道要素来源（2026-12-11 升级）：
+ *   8 大行星 + 冥王星的 a/e/i/L/ϖ/Ω 全部取自 JPL《Keplerian Elements for
+ *   Approximate Positions of the Major Planets》(1800–2050 表, J2000 黄道面)，
+ *   再由 L−ϖ 得 M0、ϖ−Ω 得 argPeri。这是「拟合最优」而非「长期平均」，
+ *   在 1800–2050 内日心经度误差：内行星 <40″，木星 400″、土星 600″，
+ *   对科普可视化足够。卫星仍用 JPL SSD Mean Elements / PDS，口径不同属正常。
  *
  * ⚠️ 逆行的表达方式（重要）：
  *   逆行完全由 `orbit.inc > 90°` 表示 —— 渲染时轨迹面会翻过 180°，
@@ -30,41 +39,52 @@ export const REAL = {
   sun: { radiusKm: 696340, rotationHours: 609.12, axialTilt: 7.25 },
 
   // ---------------- 行星 ----------------
+  // 轨道要素：JPL Approximate Positions of the Major Planets (1800–2050, J2000 黄道)
+  // node=Ω, argPeri=ω=ϖ−Ω, M0=L−ϖ（弧度）。旧值只有 a/e/i、node 被 mk.js 强制归零。
   mercury: {
     radiusKm: 2439.7, rotationHours: 1407.6, axialTilt: 0.034,
-    orbit: { aAU: 0.38710, e: 0.2056, inc: 7.005, periodDays: 87.969 },
+    orbit: { aAU: 0.38709927, e: 0.20563593, inc: 7.00497902,
+      node: 48.33076593, argPeri: 29.12703035, M0: 3.050705, periodDays: 87.969 },
   },
   venus: {
     radiusKm: 6051.8, rotationHours: -5832.5, axialTilt: 177.36,
-    orbit: { aAU: 0.72333, e: 0.0068, inc: 3.3946, periodDays: 224.701 },
+    orbit: { aAU: 0.72333566, e: 0.00677672, inc: 3.39467605,
+      node: 76.67984255, argPeri: 54.92262463, M0: 0.879238, periodDays: 224.701 },
   },
   earth: {
     radiusKm: 6371.0, rotationHours: 23.9345, axialTilt: 23.44,
-    orbit: { aAU: 1.0, e: 0.0167, inc: 0.0, periodDays: 365.256 },
+    orbit: { aAU: 1.00000261, e: 0.01671123, inc: -0.00001531,
+      node: 0, argPeri: 102.93768193, M0: 6.240021, periodDays: 365.256 },
   },
   mars: {
     radiusKm: 3389.5, rotationHours: 24.6229, axialTilt: 25.19,
-    orbit: { aAU: 1.52371, e: 0.0934, inc: 1.850, periodDays: 686.980 },
+    orbit: { aAU: 1.52371034, e: 0.09339410, inc: 1.84969142,
+      node: 49.55953891, argPeri: 286.49683150, M0: 0.338423, periodDays: 686.980 },
   },
   jupiter: {
     radiusKm: 69911, rotationHours: 9.9250, axialTilt: 3.13,
-    orbit: { aAU: 5.2029, e: 0.0489, inc: 1.304, periodDays: 4332.59 },
+    orbit: { aAU: 5.20288700, e: 0.04838624, inc: 1.30439695,
+      node: 100.47390909, argPeri: 274.25457074, M0: 0.343271, periodDays: 4332.59 },
   },
   saturn: {
     radiusKm: 58232, rotationHours: 10.656, axialTilt: 26.73,
-    orbit: { aAU: 9.5367, e: 0.0565, inc: 2.485, periodDays: 10759.2 },
+    orbit: { aAU: 9.53667594, e: 0.05386179, inc: 2.48599187,
+      node: 113.66242448, argPeri: 338.93645383, M0: 5.538896, periodDays: 10759.2 },
   },
   uranus: {
     radiusKm: 25362, rotationHours: -17.24, axialTilt: 97.77,
-    orbit: { aAU: 19.1891, e: 0.0457, inc: 0.773, periodDays: 30688.5 },
+    orbit: { aAU: 19.18916464, e: 0.04725744, inc: 0.77263783,
+      node: 74.01692503, argPeri: 96.93735127, M0: 2.483321, periodDays: 30688.5 },
   },
   neptune: {
     radiusKm: 24622, rotationHours: 16.11, axialTilt: 28.32,
-    orbit: { aAU: 30.0699, e: 0.0113, inc: 1.770, periodDays: 60182 },
+    orbit: { aAU: 30.06992276, e: 0.00859048, inc: 1.77004347,
+      node: 131.78422574, argPeri: 273.18053653, M0: 4.536376, periodDays: 60182 },
   },
   pluto: {
     radiusKm: 1188.3, rotationHours: -153.29, axialTilt: 122.53,
-    orbit: { aAU: 39.482, e: 0.2488, inc: 17.16, periodDays: 90560 },
+    orbit: { aAU: 39.48211675, e: 0.24882730, inc: 17.14001206,
+      node: 110.30393684, argPeri: 113.76497945, M0: 0.259358, periodDays: 90560 },
   },
 
   // ---------------- 矮行星（冥王星见上） ----------------

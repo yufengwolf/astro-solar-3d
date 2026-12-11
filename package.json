@@ -50,6 +50,7 @@
     "build:deep": "node scripts/build-deep.mjs",
     "check:deep": "node scripts/check-deep.mjs",
     "check:warp": "node scripts/check-warp.mjs",
+    "check:planet-elements": "node scripts/check-planet-elements.mjs",
     "check:warp:browser": "node scripts/check-warp-browser.mjs",
     "check:warp:crosspage": "node scripts/check-warp-cross-page.mjs",
     "check:level-nav-warp": "node scripts/check-level-nav-warp-browser.mjs",

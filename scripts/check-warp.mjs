@@ -129,7 +129,8 @@ ok(htmlWithBoot === htmls.length, `${htmlWithBoot}/${htmls.length} 个页面同�
 const indexHtml = read('src/index.html');
 const homeCards = (indexHtml.match(/class="home-card"/g) || []).length;
 const homeWarp = (indexHtml.match(/class="home-card" data-warp/g) || []).length;
-ok(homeWarp === homeCards && homeCards >= 9, `首页 ${homeWarp}/${homeCards} 个卡片都走跃迁`);
+// 首页卡片数：移除重复银河系卡片后为 8（原 9）。只要求「全部走跃迁」且不少于 8。
+ok(homeWarp === homeCards && homeCards >= 8, `首页 ${homeWarp}/${homeCards} 个卡片都走跃迁`);
 
 console.log('=== style.css ===');
 const css = read('src/style.css');
