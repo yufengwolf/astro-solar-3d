@@ -570,8 +570,9 @@ export function start(system) {
   const farPlane = Math.max(20000, (farthestOrbit + homeDistRaw) * 3);
 
   const scene = new THREE.Scene();
+  // 全天星空用更宽的视场，一眼能看到多座星座；其余页面保持 45° 不变。
   const camera = new THREE.PerspectiveCamera(
-    45, window.innerWidth / window.innerHeight, farPlane * 1e-5, farPlane
+    system.camera?.fov ?? 45, window.innerWidth / window.innerHeight, farPlane * 1e-5, farPlane
   );
 
   const homeTarget = system.camera?.target ?? [0, 0, 0];
@@ -3023,6 +3024,33 @@ export function start(system) {
     };
 
     for (const [id, node] of byId) add(id, node, node.def);
+    // 全天星空：88 个星座名是纯文字标注，不是天体——不造假的 3D 亮点/锚点。
+    // 用无网格 Object3D 承载天球上的图案中心位置，复用同一套投影与避让。
+    for (const sl of system.skyLabels ?? []) {
+      const el = document.createElement('div');
+      el.setAttribute('data-id', sl.id);
+      el.className = 'bl-item type-constellation';
+      const text = document.createElement('span');
+      text.className = 'bl-text';
+      const name = document.createElement('span');
+      name.className = 'bl-name';
+      name.textContent = sl.name;
+      text.appendChild(name);
+      el.appendChild(text);
+      labelLayer.appendChild(el);
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('class', 'bl-lead bl-lead-constel');
+      line.style.display = 'none';
+      leadLayer.appendChild(line);
+      const anchor = new THREE.Object3D();
+      anchor.position.set(...sl.position);
+      scene.add(anchor);
+      labelRows.set(sl.id, {
+        el, line, node: { group: anchor },
+        w: Math.max(20, el.getBoundingClientRect().width), h: 18,
+        weight: 0, offOverride: 4,
+      });
+    }
     // 太阳在 hasSun 的系统里是单独建的 sunMesh，不在 system.bodies / byId 中，
     // 这里补一个伪 node，让它也能有名字标签（左侧菜单早就单独列了它）。
     if (system.hasSun && sunMesh && !byId.has('sun')) {
@@ -3083,7 +3111,8 @@ export function start(system) {
       // 缩放时随 pxR 连续变化，绝不出现「越缩越远」的固定大空隙。
       // 上限 42px：特写时球可能占几百像素，没必要把名字推那么远，贴球皮即可。
       const sphereR = Math.max(pxR, showcaseR);
-      const off = Math.max(7, Math.min(42, sphereR + 5));
+      // 星座名是文字标注（无实体球），贴图案中心 4px 即可；天体仍按球皮贴。
+      const off = row.offOverride ?? Math.max(7, Math.min(42, sphereR + 5));
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
         id, row, off, pxR, sphereR, bodyX, bodyY, dCam,

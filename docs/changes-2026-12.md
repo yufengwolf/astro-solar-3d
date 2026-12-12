@@ -363,3 +363,18 @@
 **验证**：新增 `scripts/check-home-cards-browser.mjs` / `check:home-cards`：真实 Chrome 检查中英两版共 8 张卡片的 `href ↔ .hc-name` 是否一致、无残留「银河系 / Milky Way」文案，**22/22 全过**。`check:warp` 全部通过，`check:cosmos-pages` 24/24 仍过。
 
 **教训**：重复文案源（静态 HTML + i18n）必须按稳定标识绑定，不能按下标；删卡片/菜单项时全局检查所有按下标取值的映射。
+
+## 22. 新增全天星空入口（2026-12-12）
+
+用户要求：主页增加一张卡片，进入「从地球看到的整片星空」——天球包住地球，88 星座位置全部可见，可自由转动 3D 星空。
+
+**数据评估**：现有数据已足够，无需外部抓取。`src/data/constellations.js`（HYG v3.7 + Stellarium modern_iau）含 IAU 88 星座、8870 颗唯一肉眼星（V≤6.5，J2000 RA/Dec 覆盖全天含两极）、838 条传统连线，端点全部有效；缓存的上游文件也在 `scripts/cache/`。缺口只是 IAU 边界多边形与 6.5 等以下暗星，本次范围不需要。
+
+**实现**：
+- `src/systems/constellation.js` 新增 `makeAllSkyView()`：相机固定在天球球心，一次渲染 8870 星点 + 838 连线 + 88 星座名标签；最亮 28 颗星保留名字与点击。复用 `main.js` 已有的天球拖拽/惯性/经纬网。星座名走新字段 `system.skyLabels`，是**纯文字标注**，不造假的 3D 天体亮点。
+- `src/main.js`：`buildBodyLabels()` 支持 `skyLabels`（无网格 `Object3D` 承载图案中心投影，引线恒隐藏）；`updateLabels()` 允许 `offOverride`（星座名贴中心 4px）；全天页 FOV 65°（其余页面仍 45°）。
+- `src/universe.js` 增加 `allsky` 节点（父 `sky`，跨度 9000 < 父 10000 以满足注册表自检）；`src/systems/cosmos.js` 在执行单座视图前委托 `makeAllSkyView()`。
+- `src/index.html` 增加第 9 张大卡片（首位，全天星空）；`i18n.js` 的 `HOME.cards` 已按 href 键控，补 `allsky` 中英文案即可，不会重蹈下标错位。
+- `src/style.css` 增加 `.bl-item.type-constellation` 配色与 `.bl-lead-constel` 隐藏。
+
+**验证**：新增 `scripts/check-all-sky-browser.mjs`（`check:all-sky`）真实 Chrome **10/10 通过**：无运行时异常、相机在球心、8870 星点/838 连线/88 星座名全部进场、当前视野 7 座可见、拖拽 target 位移 111 可转向任意天区。`check:home-cards` 24/24（9 卡双语）；`check:universe` 145 节点通过；`check:constellations` / `check:constel-names` / `check:warp` / `check:cosmos-pages` 全过。截图目视：飞马/双鱼/宝瓶/鲸鱼/玉夫等星座连线与星点清晰，无空白或异常白斑。

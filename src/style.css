@@ -574,6 +574,14 @@ p {
 .bl-item.type-moon { color: #cbd6e8; }
 .bl-item.type-dwarf { color: #d9b8ff; }
 .bl-item.type-comet { color: #9fe8d8; }
+/* 全天星空的星座名：纯文字标注，颜色比恒星柔和，引线恒隐藏（没有实体球心） */
+.bl-item.type-constellation {
+    color: #a9c4ff;
+    letter-spacing: 0.08em;
+    border-color: rgba(150, 180, 255, 0.22);
+    background: rgba(8, 12, 30, 0.52);
+}
+.bl-lead-constel { display: none !important; }
 .bl-item.active {
     color: #ffffff;
     font-weight: 600;

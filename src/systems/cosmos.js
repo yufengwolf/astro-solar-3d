@@ -27,8 +27,8 @@ import {
 import { hasPortrait, portraitOf } from '../portraits.js';
 import { isStellarSystemNode } from '../data/stellar-orbits.js';
 import { makeStellarSystem } from '../stellar-system.js';
-import { isConstellationNode } from './constellation.js';
-import { makeConstellationView } from './constellation.js';
+import { ALL_SKY_ID, isConstellationNode } from './constellation.js';
+import { makeAllSkyView, makeConstellationView } from './constellation.js';
 import { LG_GALAXIES } from '../data/galaxies.js';
 import { TWO_MRS_GROUPS } from '../data/2mrs.js';
 import { cosmicVec, cosmicSource, COSMIC_LY_PER_KPC } from '../data/cosmic-structures.js';
@@ -436,6 +436,10 @@ export function makeCosmosSystem(nodeId) {
   // 委托给独立工厂，避免把轨道数学塞进层级页面生成器。
   if (isStellarSystemNode(nodeId)) {
     return makeStellarSystem(nodeId, { background: starfield });
+  }
+  // 全天星空：一次铺满 88 座的完整天球，区别于单座特写。
+  if (nodeId === ALL_SKY_ID) {
+    return makeAllSkyView();
   }
   // 星座天球视角：不是物理层级，而是「站在地球看天空」的投影页。
   if (isConstellationNode(nodeId)) {

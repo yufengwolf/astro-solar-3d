@@ -13,12 +13,12 @@ const CDP = 'http://127.0.0.1:9222', BASE = 'http://127.0.0.1:8123';
 
 const EXPECT = {
   zh: {
-    solar: '太阳系总览', 'earth-moon': '地月系统', mars: '火星系统',
+    allsky: '全天星空', solar: '太阳系总览', 'earth-moon': '地月系统', mars: '火星系统',
     jupiter: '木星系统', saturn: '土星系统', uranus: '天王星系统',
     neptune: '海王星系统', pluto: '冥王星系统',
   },
   en: {
-    solar: 'Solar System Overview', 'earth-moon': 'Earth–Moon System', mars: 'Mars System',
+    allsky: 'All-sky View', solar: 'Solar System Overview', 'earth-moon': 'Earth–Moon System', mars: 'Mars System',
     jupiter: 'Jupiter System', saturn: 'Saturn System', uranus: 'Uranus System',
     neptune: 'Neptune System', pluto: 'Pluto System',
   },
@@ -65,13 +65,16 @@ for (const lang of ['zh', 'en']) {
   let t;
   try {
     t = await openTab(`${BASE}/index.html?lang=${lang}`);
-    const cards = await evalJSON(t, `JSON.stringify([...document.querySelectorAll('.home-card')].map(c => ({
-      href: (c.getAttribute('href') || '').split('/').pop().replace(/\\.html$/, ''),
-      name: c.querySelector('.hc-name')?.textContent || '',
-      text: c.textContent || '',
-    })))`);
+    const cards = await evalJSON(t, `JSON.stringify([...document.querySelectorAll('.home-card')].map(c => {
+      const u = new URL(c.getAttribute('href') || '', location.href);
+      return {
+        href: u.searchParams.get('node') || u.pathname.split('/').pop().replace(/\\.html$/, ''),
+        name: c.querySelector('.hc-name')?.textContent || '',
+        text: c.textContent || '',
+      };
+    }))`);
     const want = EXPECT[lang];
-    ok(`${lang} 卡片数量 8`, cards.length === 8, `实际 ${cards.length}`);
+    ok(`${lang} 卡片数量 9`, cards.length === 9, `实际 ${cards.length}`);
     ok(`${lang} 卡片 href 集合正确`,
       cards.map(c => c.href).sort().join(',') === Object.keys(want).sort().join(','),
       cards.map(c => c.href).join(','));

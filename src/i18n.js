@@ -414,6 +414,7 @@ const HOME = {
     // 按卡片 href 定位，不按数组下标：2026-12-04 删掉重复的银河系卡片后，
     // 下标式映射让后续每张卡片都错拿上一层的文案（地月卡显示"银河系"）。
     cards: {
+      allsky: ['全天星空', '全天星空', '从地球抬头看到的整片天空：8870 颗肉眼星 + IAU 88 星座。拖拽随意转向，南北半球都能看到。'],
       solar: ['恒星与行星', '太阳系总览', '太阳 + 八大行星 + 小行星带 / 柯伊伯带。行星半径与轨道距离经幂律压缩，便于同屏观察（想看近真实比例请进各子系统）。'],
       'earth-moon': ['潮汐锁定', '地月系统', '地球位于原点只自转，月球公转 + 自转并始终以同一面朝向地球（潮汐锁定）。'],
       mars: ['两颗小卫星', '火星系统', '火星 + 火卫一 / 火卫二（三维模型）。轨道完全按真实比例呈现，卫星本体放大以便观察。'],
@@ -432,6 +433,7 @@ const HOME = {
     footer2: 'Built with Three.js · data from JPL / PDS · MIT license',
     go: 'Enter →',
     cards: {
+      allsky: ['All-sky', 'All-sky View', 'The whole sky as seen from Earth: 8,870 naked-eye stars and all 88 IAU constellations. Drag to look anywhere, north or south.'],
       solar: ['Solar System', 'Solar System Overview', 'Sun + eight planets + asteroid / Kuiper belts. Radii and orbit distances use a power-law compression so everything fits on one screen (open a moon system for near-true proportions).'],
       'earth-moon': ['Earth · Moon', 'Earth–Moon System', 'Earth sits at the origin and only spins; the Moon orbits, spins, and always shows the same face (tidal locking).'],
       mars: ['Mars', 'Mars System', 'Mars + Phobos / Deimos (GLB models). Orbits at true relative scale; moon bodies are enlarged to stay visible.'],

@@ -21,6 +21,8 @@ import { byId, isEnglish } from '../universe.js';
 const BY_ID = new Map(CONSTELLATIONS.map((c) => [c.id, c]));
 export const CONSTEL_BY_ID = BY_ID;
 export const isConstellationNode = (id) => BY_ID.has(id);
+/** 全天星空分组节点：不是 88 座之一，单独由 makeAllSkyView 渲染 */
+export const ALL_SKY_ID = 'allsky';
 
 /** 由 HIP 反查所属星座（供信息卡「查看星座」按钮用） */
 const HIP_TO_CONSTEL = new Map();
@@ -300,6 +302,126 @@ export function makeConstellationView(nodeId) {
     intro: en
       ? `Sky view of ${c.en}. Star positions are true J2000 directions projected onto the celestial sphere; line pattern follows Stellarium's IAU western tradition (a convention, not physical structure). Distances are not to scale.`
       : `${c.zh}天球视角：星点是真实 J2000 方向在天球上的投影，连线来自 Stellarium 西方传统星图（约定，非物理结构）。星点远近不代表真实距离。`,
+    introSource: 'HYG v3.7 + Stellarium modern_iau',
+  };
+}
+
+/**
+ * 全天星空视角：站在地球（天球球心）抬头看到的完整天空。
+ *
+ * 与 makeConstellationView 的区别：后者一次只画一个星座，相机锁死在该星座方向；
+ * 这里把 88 座的连线、全部 mag<=6.5 的星点和星座名标签一次性铺满整个天球，
+ * 相机固定在球心，由 main.js 的 skyDrag 自由转头（含惯性），南北东西都能转到。
+ *
+ * 数据仍来自同一份 HYG v3.7 + Stellarium modern_iau；不新增外部资料。
+ * 星座名标签走 system.skyLabels（纯文字 DOM 覆盖层），不造假的 3D 天体亮点。
+ */
+export function makeAllSkyView() {
+  const en = isEnglish();
+  const R = CELESTIAL_RADIUS;
+
+  // 全部肉眼星（按 HIP 去重），只画点；亮星另外做可点击锚点。
+  const allStars = new Map();
+  for (const c of CONSTELLATIONS) {
+    for (const s of c.stars) if (!allStars.has(s.hip)) allStars.set(s.hip, s);
+  }
+  const faintPositions = [];
+  const faintColors = [];
+  for (const s of allStars.values()) {
+    faintPositions.push(...celestialDirection(s.ra, s.dec).map((v) => v * R));
+    const col = spectralColor(s.spect);
+    const k = Math.max(0.3, Math.min(1, 1.05 - (s.mag - 1) * 0.11));
+    faintColors.push(((col >> 16) & 255) / 255 * k, ((col >> 8) & 255) / 255 * k, (col & 255) / 255 * k);
+  }
+
+  // 最亮的几十颗星保留名字与点击：全天 88 座全标星名会糊成一片。
+  const bodies = [];
+  for (const s of allStars.values()) {
+    if (s.mag > 1.5) continue;
+    const c = BY_ID.get(HIP_TO_CONSTEL.get(s.hip)) ?? CONSTELLATIONS[0];
+    const size = starDisplaySize(s.mag) * 0.55;
+    bodies.push({
+      id: `hip_${s.hip}`,
+      name: starLabel(s, c, en),
+      nameEn: starLabel(s, c, true),
+      star: true,
+      pointOnly: true,
+      fixedSize: size,
+      glowSize: size * 3.2,
+      size,
+      color: spectralColor(s.spect),
+      celestialPos: celestialDirection(s.ra, s.dec).map((v) => v * R),
+      info: {
+        星座: c.zh, 星表编号: `HIP ${s.hip}`,
+        赤经: `${(s.ra / 15).toFixed(4)} h`, 赤纬: `${s.dec >= 0 ? '+' : ''}${s.dec.toFixed(4)}°`,
+        视星等: s.mag.toFixed(2), 光谱型: s.spect || '—',
+        说明: '天球投影位置（真实方向，不代表距离）；星座归属来自 HYG v3.7。',
+      },
+      infoEn: {
+        Constellation: c.en, 'Catalogue ID': `HIP ${s.hip}`,
+        'Right ascension': `${(s.ra / 15).toFixed(4)} h`,
+        Declination: `${s.dec >= 0 ? '+' : ''}${s.dec.toFixed(4)}°`,
+        Magnitude: s.mag.toFixed(2), 'Spectral type': s.spect || '—',
+        Note: 'Sky-projection direction (true J2000, no distance); membership from HYG v3.7.',
+      },
+    });
+  }
+
+  // 88 座名字：放在该座连线端点的平均方向上（图案中心），纯文字、不加假亮点。
+  const skyLabels = CONSTELLATIONS.map((c) => {
+    const byHip = new Map(c.stars.map((s) => [s.hip, s]));
+    const hips = new Set(c.edges.flat());
+    const ref = [...hips].map((h) => byHip.get(h)).filter(Boolean);
+    const src = ref.length ? ref : c.stars;
+    let x = 0, y = 0, z = 0;
+    for (const s of src) {
+      const [a, b, d] = celestialDirection(s.ra, s.dec);
+      x += a; y += b; z += d;
+    }
+    const len = Math.hypot(x, y, z) || 1;
+    return {
+      id: `constel:${c.id}`,
+      name: en ? c.en : c.zh,
+      position: [x / len * R, y / len * R, z / len * R],
+      href: `cosmos.html?node=${c.id}`,
+    };
+  });
+
+  // 连线：88 座全部 Stellarium 边对，一次画完。
+  const lineSegments = [];
+  for (const c of CONSTELLATIONS) {
+    const byHip = new Map(c.stars.map((s) => [s.hip, s]));
+    for (const [a, b] of c.edges) {
+      const sa = byHip.get(a), sb = byHip.get(b);
+      if (!sa || !sb) continue;
+      lineSegments.push([
+        celestialDirection(sa.ra, sa.dec).map((v) => v * R * 0.999),
+        celestialDirection(sb.ra, sb.dec).map((v) => v * R * 0.999),
+      ]);
+    }
+  }
+
+  return {
+    id: ALL_SKY_ID,
+    label: en ? 'All-sky View' : '全天星空',
+    hasSun: false,
+    starfield: true,
+    celestial: {
+      center: [1, 0, 0], radius: R, patternRadius: R,
+      abbr: 'ALL', count: allStars.size, edges: lineSegments.length,
+    },
+    camera: { explicit: true, fov: 65, position: [0, 0, 0], target: [R, 0, 0], maxZoom: R * 0.02 },
+    extent: R * 0.01,
+    lockCamera: true,
+    scale: { distanceMode: 'linear' },
+    lineSegments,
+    celestialGrid: celestialGrid(R),
+    faintStars: { positions: faintPositions, colors: faintColors, count: allStars.size },
+    bodies,
+    skyLabels,
+    intro: en
+      ? 'All-sky view from Earth: 8,870 naked-eye stars (HYG v3.7, J2000 directions) and 88 IAU constellations. Lines follow Stellarium’s western charting convention, not physical links. Drag to turn your head anywhere, including the southern sky.'
+      : '从地球看到的完整星空：HYG v3.7 的 8870 颗肉眼星按 J2000 真实方向投影，叠加 IAU 88 星座。连线是 Stellarium 西方传统星图约定，不是物理结构。拖拽可自由转头，南北半球都能看到。',
     introSource: 'HYG v3.7 + Stellarium modern_iau',
   };
 }

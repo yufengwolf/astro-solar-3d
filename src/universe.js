@@ -490,6 +490,18 @@ export const NODES = [
     briefZh: '从地球抬头看到的天空：星座是人为划分的区域，连线是传统星图约定。这里把 HYG 权威星表的亮星按真实方向投影到天球，可逐星座查看。',
     briefEn: 'The sky as seen from Earth: constellations are human-defined regions and their lines are a charting convention. Bright stars from HYG are projected at true directions onto a celestial sphere.',
   }),
+  // 全天星空：一次看完整天球的 8870 颗肉眼星 + 88 座星座，不是单座特写。
+  // 首页第 9 张大卡片直达这里；其余 88 座仍是下方的逐星座视角。
+  N({
+    id: 'allsky', parent: 'sky', kind: 'constellation', detail: 'full',
+    zh: '全天星空', en: 'All-sky View',
+    url: 'cosmos.html?node=allsky', spanLy: 9000, dLy: 0, pos: [0, 0, 0],
+    focus: CONSTELLATIONS[0]?.id ?? null,
+    color: 0xbcd2ff, accent: '#9fc0ff', seed: 44000,
+    scaleZh: '8870 颗肉眼星 · 88 星座', scaleEn: '8,870 naked-eye stars · 88 constellations',
+    briefZh: '从地球（天球球心）看到的整片天空：HYG 权威星表的肉眼星按 J2000 真实方向分布，叠加 IAU 88 星座的传统连线。拖拽可转向任意方向，南北半球都能看到。',
+    briefEn: 'The whole sky as seen from Earth (at the centre of the celestial sphere): naked-eye stars from HYG at true J2000 directions, with traditional lines for all 88 IAU constellations. Drag to look anywhere, including the southern sky.',
+  }),
   ...CONSTELLATIONS.map((c, i) => N({
     id: c.id, parent: 'sky', kind: 'constellation', detail: 'full',
     zh: `${c.zh}（天球视角）`, en: `${c.en} (sky view)`,

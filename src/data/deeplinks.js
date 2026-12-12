@@ -983,6 +983,22 @@ export default {
       "bodies": 0
     },
     {
+      "id": "allsky",
+      "name": "全天星空",
+      "en": "All-sky View",
+      "kind": "constellation",
+      "kindName": "星座天球视角",
+      "detail": "full",
+      "detailName": "完整三维",
+      "page": "cosmos.html",
+      "url": "cosmos.html?node=allsky",
+      "goUrl": "go.html?node=allsky",
+      "scale": "8870 颗肉眼星 · 88 星座",
+      "spanLy": 9000,
+      "parent": "sky",
+      "bodies": 0
+    },
+    {
       "id": "and",
       "name": "仙女座（天球视角）",
       "en": "Andromeda (sky view)",
