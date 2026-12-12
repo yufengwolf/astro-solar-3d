@@ -1,8 +1,9 @@
 /**
- * 全天星空页端到端验证（真实 Chrome）。
+ * 全天星空「天球仪」端到端验证（真实 Chrome）。
  *
  * 断言：无运行时异常；HYG 8870 星点 + Stellarium 838 条星座连线全部进场；
- * 88 个星座名标签已生成且有可见；相机固定在球心，拖拽能转到别的天区。
+ * 88 个星座名标签已生成；球壳/边缘辉光/黄道环已渲染；相机在球外；
+ * 拖拽能转动球体、滚轮能缩放（且不钻进球壳）；背面标签已剔除。
  */
 import { createRequire } from 'node:module';
 const require = createRequire('C:/Users/99432/code/size-of-space/package.json');
@@ -69,21 +70,45 @@ try {
   ok('838 条星座连线全部渲染', info.state?.celestial?.edges === 838 && info.state?.constellationLines === 838,
     `state=${info.state?.celestial?.edges} lines=${info.state?.constellationLines}`);
   ok('88 个星座名标签已生成', info.totalConLabels === 88, `实际 ${info.totalConLabels}`);
-  ok('当前视野有星座名可见', info.visibleConLabels > 3, `可见 ${info.visibleConLabels}`);
+  ok('背面标签已剔除（可见 < 88）', info.visibleConLabels < 88 && info.visibleConLabels > 3,
+    `可见 ${info.visibleConLabels}`);
   ok('亮星名字标签共存', info.totalLabels > info.totalConLabels, `total=${info.totalLabels}`);
-  const cam = info.state?.camera ?? [];
-  ok('相机固定在天球球心', Math.hypot(cam[0] || 0, cam[1] || 0, cam[2] || 0) < 0.01, JSON.stringify(cam));
 
-  const before = (await evJSON('window.__astro.state.target'));
+  // 天球仪：球壳 / 边缘辉光 / 黄道环 / 球外相机
+  const g = info.state?.globe;
+  ok('天球仪模式启用', !!g, JSON.stringify(g));
+  ok('不透明球壳已渲染（遮挡背面）', g?.shell === true);
+  ok('边缘辉光已渲染', g?.rim === true);
+  ok('黄道环已渲染', g?.eclipticSegments >= 120, `黄道段=${g?.eclipticSegments}`);
+  const R = info.state?.celestial?.radius ?? 100;
+  ok('相机站在球外', g?.camDist > R * 1.5 && g?.camDist < R * 6, `camDist=${g?.camDist}`);
+  ok('相机不能钻进球壳', g?.minDistance >= R * 1.3, `minDistance=${g?.minDistance}`);
+
+  // 拖拽 = 绕球心转相机（视觉上转动整球）：相机位置应改变，朝向仍锁球心。
+  const camBefore = (await evJSON('window.__astro.state.camera'));
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 720, y: 450, button: 'left', buttons: 1, clickCount: 1 });
   for (let i = 1; i <= 8; i++) {
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 720 + i * 30, y: 450 - i * 12, button: 'left', buttons: 1 });
   }
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 960, y: 354, button: 'left', buttons: 0, clickCount: 1 });
   await new Promise(r => setTimeout(r, 900));
-  const after = (await evJSON('window.__astro.state.target'));
-  const moved = Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2]);
-  ok('拖拽可转向全天任意天区', moved > 5, `target 位移 ${moved.toFixed(2)}`);
+  const camAfter = (await evJSON('window.__astro.state.camera'));
+  const camMoved = Math.hypot(camAfter[0] - camBefore[0], camAfter[1] - camBefore[1], camAfter[2] - camBefore[2]);
+  ok('拖拽可转动整个球体', camMoved > 5, `相机位移 ${camMoved.toFixed(2)}`);
+  const camDistAfter = Math.hypot(camAfter[0], camAfter[1], camAfter[2]);
+  ok('转动后仍在球外、朝向球心', Math.abs(camDistAfter - g.camDist) < R * 0.3,
+    `dist ${camDistAfter.toFixed(1)} vs ${g.camDist}`);
+
+  // 滚轮缩放：拉近后相机距离变小，但不小于 minDistance。
+  const distBefore = g.camDist;
+  for (let i = 0; i < 5; i++) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: 450, deltaX: 0, deltaY: -240 });
+  }
+  await new Promise(r => setTimeout(r, 900));
+  const zoomed = await evJSON(`(() => { const c = window.__astro.state.camera;
+    return { dist: Math.hypot(c[0],c[1],c[2]), min: window.__astro.state.globe.minDistance }; })()`);
+  ok('滚轮可拉近球体', zoomed.dist < distBefore - 3, `dist ${distBefore} → ${zoomed.dist.toFixed(1)}`);
+  ok('缩放不会钻进球壳', zoomed.dist >= zoomed.min - 0.5, `dist=${zoomed.dist.toFixed(1)} min=${zoomed.min}`);
 } catch (e) {
   ok('检查流程完成', false, e.message);
 } finally {

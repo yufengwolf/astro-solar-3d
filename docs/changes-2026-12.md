@@ -378,3 +378,16 @@
 - `src/style.css` 增加 `.bl-item.type-constellation` 配色与 `.bl-lead-constel` 隐藏。
 
 **验证**：新增 `scripts/check-all-sky-browser.mjs`（`check:all-sky`）真实 Chrome **10/10 通过**：无运行时异常、相机在球心、8870 星点/838 连线/88 星座名全部进场、当前视野 7 座可见、拖拽 target 位移 111 可转向任意天区。`check:home-cards` 24/24（9 卡双语）；`check:universe` 145 节点通过；`check:constellations` / `check:constel-names` / `check:warp` / `check:cosmos-pages` 全过。截图目视：飞马/双鱼/宝瓶/鲸鱼/玉夫等星座连线与星点清晰，无空白或异常白斑。
+
+## 23. 全天星空改为可旋转 3D 天球仪（2026-12-12）
+
+用户反馈全天星空"只是贴图、像一张平面星图"。原因是旧实现把相机锁在球心、拖拽只转视线——星点等距贴在球内壁，没有球体轮廓与前后遮挡，视觉上就是一张平面星图。
+
+**改造**：allsky 从「球心转头」改为「球外天球仪」——
+- `src/systems/constellation.js`：`makeAllSkyView()` 去掉 `lockCamera`，新增 `globe` 配置（球半径、球壳色/透明度）；相机移到球外 `R*2.55` 斜俯视角，minDistance=`R*1.35`；新增 `eclipticGrid(R)`（黄道面绕春分点轴倾斜 23.44°）；intro 文案改为「可旋转 3D 天球仪」。
+- `src/main.js`：新增 `globe` 分支——不锁相机，OrbitControls 绕球心转相机（视觉上转整球）；渲染不透明深蓝球壳（`R*0.994`，写深度遮挡背面星点/连线）+ Fresnel 边缘辉光 + 暖金黄道环；标签层手动剔除背面（球心原点、`P·Cam > R²` 判前半球）；深链 / hash / 点星定位在 globe 模式下改为「相机沿目标星方向摆到球外、看向球心」而非飞进球里。单星座页（无 `globe`）仍走原球心转头逻辑，完全不受影响。
+- `scripts/check-all-sky-browser.mjs`：断言从「相机在球心」改为天球仪 18 项——球壳/辉光/黄道环在场、相机在球外且不能进球壳、拖拽转动球体、滚轮缩放受限、背面标签剔除。
+
+**验证**：`check:all-sky` 18/18 通过（相机距球心 255、minDistance 135、黄道 120 段、拖拽相机位移 395 后仍在球外、缩放 255→137.8 不穿壳、可见星座名 22<88）。截图目视：明显 3D 球体轮廓、蓝色边缘辉光、深蓝球面、星座连线与赤道/黄道网格、亮星光晕，背面无穿透。回归 `check:constellations` / `constel-names` / `cosmos-pages` 24/24 / `home-cards` 24/24 / `universe` / `warp` / `label-on-body-pixels` 全过；单星座页（猎户座 `node=ori`）截图确认仍是正常单图案、无球壳。
+
+**教训**："平面感/贴图感"若来自等距球心投影，加网格仍无立体感——必须把相机移到球外并给实体球壳（遮挡+轮廓），才是真正的 3D 模型。

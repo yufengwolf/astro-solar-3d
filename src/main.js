@@ -479,7 +479,12 @@ function fitCamera(system, camera, controls, frameTo) {
   const pose = cameraPose(system, camera, frameTo);
   camera.position.copy(pose.pos);
   controls.target.copy(pose.target);
-  controls.minDistance = Math.max(0.05, system.bodies[0].size * 0.3);
+  // 天球仪：相机在球外，下限不能钻进球壳（否则看到的是球内壁/背面）。
+  if (system.globe) {
+    controls.minDistance = system.camera.minZoom;
+  } else {
+    controls.minDistance = Math.max(0.05, system.bodies[0].size * 0.3);
+  }
   controls.maxDistance = pose.maxDistance;
   return pose;
 }
@@ -873,6 +878,57 @@ export function start(system) {
     grid.frustumCulled = false;
     grid.name = 'celestial:grid';
     scene.add(grid);
+  }
+
+  // 天球仪球壳（globe）：半径略小于星点球，不透明深蓝 + 写深度。
+  // 作用有二：① 给出球体实体轮廓，让"星空"看起来是一个可转的 3D 球；
+  // ② 遮住背面星点/连线/网格（它们的深度 > 前表面），转到哪看到哪半球。
+  // 星点在 R、连线 R*0.999、网格 R*1.004 都在壳外，正面照常可见。
+  if (system.globe) {
+    const R = system.globe.radius;
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(R * 0.994, 96, 64),
+      new THREE.MeshBasicMaterial({
+        color: system.globe.shellColor ?? 0x0a1430,
+        toneMapped: false,
+      })
+    );
+    shell.name = 'globe:shell';
+    scene.add(shell);
+    // 边缘辉光：BackSide 球壳只在球的"外圈"露出，制造柔和的天球轮廓光。
+    // 用加法混合、低于 bloom 阈值的亮度，避免烧成白边。
+    const rim = new THREE.Mesh(
+      new THREE.SphereGeometry(R * 1.008, 96, 64),
+      new THREE.ShaderMaterial({
+        uniforms: { glowColor: { value: new THREE.Color(0x3f6fc4) } },
+        vertexShader: `varying vec3 vN; varying vec3 vV;
+          void main(){ vN = normalize(normalMatrix * normal);
+            vec4 mv = modelViewMatrix * vec4(position,1.0);
+            vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform vec3 glowColor; varying vec3 vN; varying vec3 vV;
+          void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
+            gl_FragColor = vec4(glowColor * f, f * 0.55); }`,
+        transparent: true, blending: THREE.AdditiveBlending,
+        depthWrite: false, side: THREE.FrontSide, toneMapped: false,
+      })
+    );
+    rim.name = 'globe:rim';
+    scene.add(rim);
+  }
+
+  // 黄道网格：相对赤道倾斜 23.44°，暖金色区别于赤道的冷蓝，强化球体立体感。
+  if (system.eclipticGrid?.length) {
+    const pts = [];
+    for (const [a, b] of system.eclipticGrid) pts.push(...a, ...b);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const ecl = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+      color: 0xe0b868, transparent: true, opacity: 0.42,
+      toneMapped: false, depthWrite: false,
+    }));
+    ecl.frustumCulled = false;
+    ecl.name = 'globe:ecliptic';
+    scene.add(ecl);
   }
 
   // 星座天球连线：Stellarium 传统星图的 HIP 边对，已由工厂转成天球上的
@@ -1965,6 +2021,14 @@ export function start(system) {
     // 真正的相机定位放到跃迁峰值帧执行：光条拉到最亮、画面最模糊时切过去，
     // 用户看到「跃迁 → 清晰落定在该天体」，而不是镜头平移或瞬间跳变。
     const land = () => {
+      if (system.globe && def.celestialPos) {
+        // 天球仪：点一颗亮星 = 把球转到该星正对镜头，不跟随、不飞离球外。
+        const dir = new THREE.Vector3(...def.celestialPos).normalize();
+        controls.target.set(0, 0, 0);
+        camera.position.copy(dir.multiplyScalar(camera.position.length()));
+        camera.lookAt(controls.target);
+        return;
+      }
       if (TIERS) {
         const wp = new THREE.Vector3();
         obj.getWorldPosition(wp);
@@ -2943,14 +3007,15 @@ export function start(system) {
       // 飞行过渡期间相机位姿与朝向已由 warp.update 写入（含 camera.lookAt），
       // 跳过 controls.update() 与天球分支：阻尼 / min-max clamp / 球心归零
       // 都会与位姿插值互拽，破坏「一路飞过去并落定」的观感。
-    } else if (system.celestial) {
-      // 天球视角：相机固定在球心，OrbitControls 的 update() 会把它拉回
+    } else if (system.celestial && !system.globe) {
+      // 单星座天球视角：相机固定在球心，OrbitControls 的 update() 会把它拉回
       // target 周围（实测会漂到 target×0.98），所以整个跳过；
       // 视线方向由上面的 pointermove 直接改 controls.target。
       skyDrag?.inertia();
       camera.position.set(0, 0, 0);
       camera.lookAt(controls.target);
     } else {
+      // 天球仪（globe）：相机在球外，OrbitControls 绕球心转 = 视觉上转动整球。
       controls.update();
     }
     updateStarPortraits(dtSec);  // 相机位姿定下来后再判恒星近景显隐与球径
@@ -3087,6 +3152,14 @@ export function start(system) {
       // n.mesh.position / n.model.position 更新，group 本身一直停在原点附近。
       const obj = n.mesh || n.model || n.anchor || n.group;
       obj.getWorldPosition(_labelV);
+      // 天球仪：球壳会遮住背面天体，DOM 标签层却不受 3D 深度影响——
+      // 手动剔除背面标签，否则转到某半球时会看到球背面透出来的名字。
+      // 球心在原点、星点在半径 R 的球面上：P·Cam > R² 即前半球可见。
+      if (system.globe && _labelV.dot(camera.position) <
+          system.globe.radius * system.globe.radius * 0.96) {
+        hide(row);
+        continue;
+      }
       const dCam = _labelV.distanceTo(camera.position);
       _labelV.project(camera);
       if (_labelV.z > 1 || _labelV.z < -1 ||
@@ -3275,9 +3348,17 @@ export function start(system) {
     const def = infoById.get(focusId);
     if (def?.celestialPos) {
       skyDrag?.stop();
-      controls.target.set(def.celestialPos[0], def.celestialPos[1], def.celestialPos[2]);
-      camera.position.set(0, 0, 0);
-      camera.lookAt(controls.target);
+      if (system.globe) {
+        // 天球仪：把相机沿该星方向摆到球外、看向球心 = 转动球体让该星正对镜头。
+        const dir = new THREE.Vector3(...def.celestialPos).normalize();
+        controls.target.set(0, 0, 0);
+        camera.position.copy(dir.multiplyScalar(camera.position.length()));
+        camera.lookAt(controls.target);
+      } else {
+        controls.target.set(def.celestialPos[0], def.celestialPos[1], def.celestialPos[2]);
+        camera.position.set(0, 0, 0);
+        camera.lookAt(controls.target);
+      }
       selected = def;
       setActiveShowcase(focusId);
       showInfo(def);
@@ -3365,9 +3446,16 @@ export function start(system) {
     const def = infoById.get(id);
     if (system.celestial && def?.celestialPos) {
       skyDrag?.stop();
-      controls.target.set(...def.celestialPos);
-      camera.position.set(0, 0, 0);
-      camera.lookAt(controls.target);
+      if (system.globe) {
+        const dir = new THREE.Vector3(...def.celestialPos).normalize();
+        controls.target.set(0, 0, 0);
+        camera.position.copy(dir.multiplyScalar(camera.position.length()));
+        camera.lookAt(controls.target);
+      } else {
+        controls.target.set(...def.celestialPos);
+        camera.position.set(0, 0, 0);
+        camera.lookAt(controls.target);
+      }
       selected = def;
       showInfo(def);
       return;
@@ -3492,6 +3580,14 @@ export function start(system) {
           } : null,
           // 星座天球视角：确认「相机在球心、星按方向投影、连线已渲染」
           celestial: system.celestial ?? null,
+          // 天球仪：球壳在不在、黄道环点数、相机到球心距离（应在球外）
+          globe: system.globe ? {
+            shell: !!scene.getObjectByName('globe:shell'),
+            rim: !!scene.getObjectByName('globe:rim'),
+            eclipticSegments: (scene.getObjectByName('globe:ecliptic')?.geometry?.attributes?.position?.count ?? 0) / 2,
+            camDist: +camera.position.distanceTo(controls.target).toFixed(2),
+            minDistance: +controls.minDistance.toFixed(2),
+          } : null,
           constellationLines: constellationLines
             ? constellationLines.geometry.attributes.position.count / 2 : 0,
           celestialDirections: system.celestial

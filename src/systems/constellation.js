@@ -181,6 +181,25 @@ function celestialGrid(R) {
   return segs;
 }
 
+/**
+ * 黄道大圆：黄道面相对赤道面倾斜 ε=23.44°，两平面交于春分点方向（+X）。
+ * 把 dec=0 的赤道点绕 X 轴转 ε 即得黄道点。仅作天球仪的立体参照。
+ */
+function eclipticGrid(R) {
+  const eps = 23.4393 * Math.PI / 180;
+  const segs = [];
+  const r = R * 1.006;
+  const N = 120;
+  const pointAt = (t) => {
+    const [x, y, z] = celestialDirection(t * 360, 0); // 赤道大圆
+    // 绕 +X 轴旋转 eps：y' = y cosε - z sinε, z' = y sinε + z cosε
+    return [x * r, (y * Math.cos(eps) - z * Math.sin(eps)) * r,
+      (y * Math.sin(eps) + z * Math.cos(eps)) * r];
+  };
+  for (let i = 0; i < N; i++) segs.push([pointAt(i / N), pointAt((i + 1) / N)]);
+  return segs;
+}
+
 export function makeConstellationView(nodeId) {
   const c = BY_ID.get(nodeId);
   if (!c) throw new Error(`未知星座: ${nodeId}`);
@@ -307,11 +326,13 @@ export function makeConstellationView(nodeId) {
 }
 
 /**
- * 全天星空视角：站在地球（天球球心）抬头看到的完整天空。
+ * 全天星空「天球仪」：把整片星空做成一个可旋转的 3D 球体模型。
  *
- * 与 makeConstellationView 的区别：后者一次只画一个星座，相机锁死在该星座方向；
- * 这里把 88 座的连线、全部 mag<=6.5 的星点和星座名标签一次性铺满整个天球，
- * 相机固定在球心，由 main.js 的 skyDrag 自由转头（含惯性），南北东西都能转到。
+ * 与 makeConstellationView（相机锁在球心、转头看单个星座）不同：
+ * 这里相机站在球外看向球心，88 座连线 + 全部 mag<=6.5 星点 + 星座名
+ * 贴在球面上；一层深蓝不透明球壳给出实体轮廓并遮挡背面，赤道/黄道网格
+ * 强化立体结构。拖拽 = OrbitControls 绕球心转相机（视觉上就是在转这个球），
+ * 滚轮可拉近拉远但有 min/max 限制，不会钻进球里。
  *
  * 数据仍来自同一份 HYG v3.7 + Stellarium modern_iau；不新增外部资料。
  * 星座名标签走 system.skyLabels（纯文字 DOM 覆盖层），不造假的 3D 天体亮点。
@@ -401,27 +422,44 @@ export function makeAllSkyView() {
     }
   }
 
+  // 天球仪相机：站在球外看向球心。用略偏 +Y/+Z 的斜俯角看，能同时看到
+  // 赤道环与黄道环的倾角，球体轮廓立体；不是正对赤道的正投影。
+  const camDist = R * 2.55;
+  const camDir = [0.12, 0.34, 1];
+  const camLen = Math.hypot(...camDir);
+  const camPos = camDir.map((v) => v / camLen * camDist);
+
   return {
     id: ALL_SKY_ID,
     label: en ? 'All-sky View' : '全天星空',
     hasSun: false,
     starfield: true,
+    globe: {
+      radius: R,
+      shellOpacity: 0.92,
+      shellColor: 0x0a1430,
+    },
     celestial: {
-      center: [1, 0, 0], radius: R, patternRadius: R,
+      center: [0, 0, 0], radius: R, patternRadius: R,
       abbr: 'ALL', count: allStars.size, edges: lineSegments.length,
     },
-    camera: { explicit: true, fov: 65, position: [0, 0, 0], target: [R, 0, 0], maxZoom: R * 0.02 },
+    camera: {
+      explicit: true, fov: 45, position: camPos, target: [0, 0, 0],
+      maxZoom: camDist * 2.1, minZoom: R * 1.35,
+    },
     extent: R * 0.01,
-    lockCamera: true,
+    // globe 模式不用 lockCamera：交给 OrbitControls 绕球心转相机。
+    // 仅单星座页（makeConstellationView）仍锁球心转头。
     scale: { distanceMode: 'linear' },
     lineSegments,
     celestialGrid: celestialGrid(R),
+    eclipticGrid: eclipticGrid(R),
     faintStars: { positions: faintPositions, colors: faintColors, count: allStars.size },
     bodies,
     skyLabels,
     intro: en
-      ? 'All-sky view from Earth: 8,870 naked-eye stars (HYG v3.7, J2000 directions) and 88 IAU constellations. Lines follow Stellarium’s western charting convention, not physical links. Drag to turn your head anywhere, including the southern sky.'
-      : '从地球看到的完整星空：HYG v3.7 的 8870 颗肉眼星按 J2000 真实方向投影，叠加 IAU 88 星座。连线是 Stellarium 西方传统星图约定，不是物理结构。拖拽可自由转头，南北半球都能看到。',
+      ? 'A rotatable 3D celestial globe: 8,870 naked-eye stars (HYG v3.7, J2000 directions) and 88 IAU constellations on a sphere, with celestial equator and ecliptic rings. Drag to spin the globe (north and south), scroll to zoom. Constellation lines follow Stellarium’s western charting convention, not physical links.'
+      : '可自由旋转的 3D 天球仪：HYG v3.7 的 8870 颗肉眼星按 J2000 真实方向贴在球面上，叠加 IAU 88 星座，并画出赤道与黄道环。拖拽转动球体（南北半球都能转到），滚轮拉近拉远。连线是 Stellarium 西方传统星图约定，不是物理结构。',
     introSource: 'HYG v3.7 + Stellarium modern_iau',
   };
 }
