@@ -411,17 +411,18 @@ const HOME = {
     footer1: '所有页面：轨道比例真实 · 天体尺寸可「视觉放大 ×N」· 多取景视角 · 支持全屏（移动端自动横屏）',
     footer2: '基于 Three.js · 数据取自 JPL / PDS · MIT 许可',
     go: '进入 →',
-    cards: [
-      ['恒星与行星', '太阳系总览', '太阳 + 八大行星 + 小行星带 / 柯伊伯带。行星半径与轨道距离经幂律压缩，便于同屏观察（想看近真实比例请进各子系统）。'],
-      ['旋臂与星云', '银河系', '我们的家园星系，太阳只是约 2000 亿颗恒星中普通的一颗。旋臂为定性示意；点「太阳」下钻太阳系，向上可回到本星系群、室女座超星系团直到宇宙。'],
-      ['潮汐锁定', '地月系统', '地球位于原点只自转，月球公转 + 自转并始终以同一面朝向地球（潮汐锁定）。'],
-      ['两颗小卫星', '火星系统', '火星 + 火卫一 / 火卫二（三维模型）。轨道完全按真实比例呈现，卫星本体放大以便观察。'],
-      ['伽利略四卫', '木星系统', '17 颗卫星：内卫星、伽利略四卫（木卫一至木卫四）、以及远距不规则逆行卫星。提供 4 档取景预设。'],
-      ['壮观环系', '土星系统', '壮观光环 + 16 颗卫星：牧羊犬卫星、共轨的土卫十/十一、特洛伊卫星，以及逆行的土卫九。'],
-      ['侧躺自转', '天王星系统', '轴倾角 97.77°，几乎是「躺着」自转，卫星系统随之竖立。15 颗卫星，9 颗里 8 颗逆行。'],
-      ['远距卫星', '海王星系统', '14 颗卫星全部呈现：逆行的海卫一、偏心率 0.75 的海卫二，以及远至希尔球边缘的不规则卫星。'],
-      ['双矮行星', '冥王星系统', '冥王星 + 卡戎（双矮行星系统，质心在冥王星之外）+ 4 颗小卫星的近共振链。'],
-    ],
+    // 按卡片 href 定位，不按数组下标：2026-12-04 删掉重复的银河系卡片后，
+    // 下标式映射让后续每张卡片都错拿上一层的文案（地月卡显示"银河系"）。
+    cards: {
+      solar: ['恒星与行星', '太阳系总览', '太阳 + 八大行星 + 小行星带 / 柯伊伯带。行星半径与轨道距离经幂律压缩，便于同屏观察（想看近真实比例请进各子系统）。'],
+      'earth-moon': ['潮汐锁定', '地月系统', '地球位于原点只自转，月球公转 + 自转并始终以同一面朝向地球（潮汐锁定）。'],
+      mars: ['两颗小卫星', '火星系统', '火星 + 火卫一 / 火卫二（三维模型）。轨道完全按真实比例呈现，卫星本体放大以便观察。'],
+      jupiter: ['伽利略四卫', '木星系统', '17 颗卫星：内卫星、伽利略四卫（木卫一至木卫四）、以及远距不规则逆行卫星。提供 4 档取景预设。'],
+      saturn: ['壮观环系', '土星系统', '壮观光环 + 16 颗卫星：牧羊犬卫星、共轨的土卫十/十一、特洛伊卫星，以及逆行的土卫九。'],
+      uranus: ['侧躺自转', '天王星系统', '轴倾角 97.77°，几乎是「躺着」自转，卫星系统随之竖立。15 颗卫星，9 颗里 8 颗逆行。'],
+      neptune: ['远距卫星', '海王星系统', '14 颗卫星全部呈现：逆行的海卫一、偏心率 0.75 的海卫二，以及远至希尔球边缘的不规则卫星。'],
+      pluto: ['双矮行星', '冥王星系统', '冥王星 + 卡戎（双矮行星系统，质心在冥王星之外）+ 4 颗小卫星的近共振链。'],
+    },
   },
   en: {
     title: 'Cosmic Atlas · 3D Visualization',
@@ -430,17 +431,16 @@ const HOME = {
     footer1: 'All pages: true orbit scale · adjustable visual size · preset views · fullscreen (auto landscape on mobile)',
     footer2: 'Built with Three.js · data from JPL / PDS · MIT license',
     go: 'Enter →',
-    cards: [
-      ['Solar System', 'Solar System Overview', 'Sun + eight planets + asteroid / Kuiper belts. Radii and orbit distances use a power-law compression so everything fits on one screen (open a moon system for near-true proportions).'],
-      ['Spiral arms', 'Milky Way', 'Our home galaxy: the Sun is just one of ~200 billion stars. Spiral arms are qualitative. Click the Sun to dive into the Solar System, or rise to the Local Group, Virgo Supercluster and beyond.'],
-      ['Earth · Moon', 'Earth–Moon System', 'Earth sits at the origin and only spins; the Moon orbits, spins, and always shows the same face (tidal locking).'],
-      ['Mars', 'Mars System', 'Mars + Phobos / Deimos (GLB models). Orbits at true relative scale; moon bodies are enlarged to stay visible.'],
-      ['Jupiter', 'Jupiter System', '17 moons: inner group, the four Galilean moons, and distant retrograde irregulars. Four preset views.'],
-      ['Saturn', 'Saturn System', 'Spectacular rings + 16 moons: shepherds, co-orbital Janus/Epimetheus, trojans, and retrograde Phoebe.'],
-      ['Uranus', 'Uranus System', 'Axial tilt 97.77° — it spins on its side, and the moon system stands upright with it. 15 moons, 8 of 9 inner ones retrograde.'],
-      ['Neptune', 'Neptune System', 'All 14 moons: retrograde Triton, eccentric Nereid (e = 0.75), and irregulars out to the Hill sphere.'],
-      ['Pluto', 'Pluto System', 'Pluto + Charon (a double dwarf system, barycenter outside Pluto) + four small moons in a near-resonant chain.'],
-    ],
+    cards: {
+      solar: ['Solar System', 'Solar System Overview', 'Sun + eight planets + asteroid / Kuiper belts. Radii and orbit distances use a power-law compression so everything fits on one screen (open a moon system for near-true proportions).'],
+      'earth-moon': ['Earth · Moon', 'Earth–Moon System', 'Earth sits at the origin and only spins; the Moon orbits, spins, and always shows the same face (tidal locking).'],
+      mars: ['Mars', 'Mars System', 'Mars + Phobos / Deimos (GLB models). Orbits at true relative scale; moon bodies are enlarged to stay visible.'],
+      jupiter: ['Jupiter', 'Jupiter System', '17 moons: inner group, the four Galilean moons, and distant retrograde irregulars. Four preset views.'],
+      saturn: ['Saturn', 'Saturn System', 'Spectacular rings + 16 moons: shepherds, co-orbital Janus/Epimetheus, trojans, and retrograde Phoebe.'],
+      uranus: ['Uranus', 'Uranus System', 'Axial tilt 97.77° — it spins on its side, and the moon system stands upright with it. 15 moons, 8 of 9 inner ones retrograde.'],
+      neptune: ['Neptune', 'Neptune System', 'All 14 moons: retrograde Triton, eccentric Nereid (e = 0.75), and irregulars out to the Hill sphere.'],
+      pluto: ['Pluto', 'Pluto System', 'Pluto + Charon (a double dwarf system, barycenter outside Pluto) + four small moons in a near-resonant chain.'],
+    },
   },
 };
 
@@ -477,8 +477,12 @@ function applyStaticI18n() {
     f.append(document.createTextNode(H.footer1), document.createElement('br'),
       document.createTextNode(H.footer2));
   }
-  document.querySelectorAll('.home-card').forEach((card, i) => {
-    const c = H.cards[i];
+  document.querySelectorAll('.home-card').forEach((card) => {
+    // 文案按目标页绑定，避免增删卡片后按下标错位（见 HOME.cards 注释）。
+    const href = (card.getAttribute('href') || '').split(/[?#]/)[0];
+    const key = card.getAttribute('data-i18n-card')
+      || href.split('/').pop().replace(/\.html$/, '');
+    const c = H.cards[key];
     if (!c) return;
     const sub = card.querySelector('.hc-sub');
     const name = card.querySelector('.hc-name');

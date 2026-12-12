@@ -351,3 +351,15 @@
 **验证**：`check:cosmos-pages` 24/24 全过；截图目视银河系盘面与可观测宇宙结构均正常渲染，无异常白色光斑；`check:label-on-body-pixels` 20/20 仍过。
 
 **教训**：删「标签层的临时 3D 标记」时不能顺手删同名的通用渲染函数——凡是删除顶层函数，必须全局搜调用点，并为受影响的页面补一条启动级浏览器回归。
+
+## 21. 首页 8 张大卡片文案错位（2026-12-12）
+
+用户反馈：首页卡片文案整体前移——「银河系」卡实际链接地月系统，后面依次错位，最后「海王星系统」卡实际链接冥王星。
+
+**根因**：commit `d1c861b` 删除首页重复的银河系大卡片（9→8）时，只改了 `src/index.html` 与 `i18n.js` 的 h1，**漏改 i18n 的 `HOME.cards` 数组**（仍保留银河系条目）。`applyStaticI18n()` 按 `.home-card` 的下标 `i` 取文案，于是删卡后每张卡都拿错一层文案。静态 HTML 本身是对的，加载后被 i18n 覆盖才错位。
+
+**修复**：`HOME.cards` 由下标数组改为**按目标页 href 键控的对象**（`solar` / `earth-moon` / … / `pluto`），删除银河系条目；`applyStaticI18n()` 从卡片 `href`（或 `data-i18n-card`）取 key 绑定文案，增删卡片不再错位。
+
+**验证**：新增 `scripts/check-home-cards-browser.mjs` / `check:home-cards`：真实 Chrome 检查中英两版共 8 张卡片的 `href ↔ .hc-name` 是否一致、无残留「银河系 / Milky Way」文案，**22/22 全过**。`check:warp` 全部通过，`check:cosmos-pages` 24/24 仍过。
+
+**教训**：重复文案源（静态 HTML + i18n）必须按稳定标识绑定，不能按下标；删卡片/菜单项时全局检查所有按下标取值的映射。
