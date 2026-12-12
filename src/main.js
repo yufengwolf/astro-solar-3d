@@ -76,20 +76,6 @@ function discTexture() {
   return _discTex;
 }
 
-// 恒星光晕：加法混合的柔光精灵，让点云里的锚点恒星（太阳/SagA*）读起来像"发光星"
-function makeStarHalo(color, size) {
-  const mat = new THREE.SpriteMaterial({
-    map: discTexture(),
-    color,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const s = new THREE.Sprite(mat);
-  s.scale.setScalar(size);
-  return s;
-}
-
 // ---------- 深空天体「放大展示物」 ----------
 // 银河系尺度上它们只是一个点；从左侧菜单聚焦后，才在原地放大显示出"长什么样"。
 // 全部用 canvas / 几何体程序生成，不依赖外部图片，离线与静态部署都能用：
@@ -2988,14 +2974,13 @@ export function start(system) {
       }
       el.appendChild(text);
       labelLayer.appendChild(el);
-      // 球心锚点：独立 SVG 圆，精确钉在天体世界坐标的屏幕投影点上。
-      // 旧版把装饰圆点放在标签框内（距框边 9px），缩放后与球心的固定偏移
-      // 被视觉放大，用户误以为圆点就是天体。现在锚点=球心，误差恒为 0；
-      // 标签框摆哪都行，引线从锚点拉到标签边缘。
+      // 天体可见亮点：SVG 圆钉在天体投影点（cx/cy 同帧投影），恒定大小、100% 可见。
+      // 远景真实行星是 1px 暗点、肉眼找不到；这个亮点就是用户能看到的天体，
+      // 名字贴它边缘。用 DOM 而非 3D sprite（后者在 composer/bloom 链路里不可见）。
       const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       dot.setAttribute('class', 'bl-anchor');
       dot.setAttribute('data-id', id);
-      dot.setAttribute('r', '2.6');
+      dot.setAttribute('r', '4.5');
       dot.style.display = 'none';
       leadLayer.appendChild(dot);
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
@@ -3074,13 +3059,10 @@ export function start(system) {
         && closeup.backdrops[closeup.backdropIndex]?.ids.includes('sun');
       const bodyX = (_labelV.x * 0.5 + 0.5) * W;
       const bodyY = (-_labelV.y * 0.5 + 0.5) * H;
-      // 名字必须紧贴天体点，不能用球半径/展示物半径去推远：
-      // 之前 off = max(6, min(40, max(pxR,showcaseR)+5))，天体越大或彗发越大，
-      // 名字离锚点越远（实测 8~36px）。缩小时天体缩成 1px 点、锚点固定 2.6px，
-      // 这几十像素就成了"越缩越夸张的间隔"。用户要的是任何缩放下名字都贴着天体，
-      // 所以固定一个小间距（4px）：文字框近端几乎贴住锚点，引线自然缩短到隐藏。
-      // 文字自带半透明底，压在球上仍可读；避让只在名字互相重叠时才上下错开。
-      const off = 4;
+      // 名字贴着天体可见亮点（SVG 圆点，半径 4.5px）的边缘：off = 4.5 + 间隙。
+      // 锚点现在是"看得见的天体"（DOM 亮点），文字贴它边缘就是紧贴天体；
+      // 早先 off 随球半径/彗发增长（8~36px）且锚点是看不见的空气点，才显得隔很远。
+      const off = 10;
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
         id, row, off, pxR, showcaseR, bodyX, bodyY, dCam,
@@ -3566,6 +3548,9 @@ export function start(system) {
       // 不依赖 visibleBodies（那只统计 byId 锚点），找出其他渲染球体的路径。
       scene,
       renderer,
+      camera,
+      // 仅调试：冻结公转时钟，让「读坐标→截图」两帧间天体不移动，做同帧像素验证。
+      freezeClock: (on = true) => { clockPaused = !!on; },
       labelProbe: () => labelProbe?.slice() ?? null,
       // OpenNGC 深空点云（仅调试）：暴露 pick(i) 让 CDP 直接验证「点中深空点 → 信息卡」链路
       openngc: {

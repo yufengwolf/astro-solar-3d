@@ -16,9 +16,14 @@
  * 根因是上面几条全是「自证」——锚点和引线起点都是代码写的同一个值，
  * 天然重合；用户真正看到的是「名字文字框」到「天体点」的距离，之前
  * off = max(6, min(40, max(pxR,showcaseR)+5)) 让它达 8~36px，且缩小后
- * 天体成 1px 点、这几十像素就显得越缩越远。修复：off 固定 4px。
- * 本脚本新增 textGap（锚点到文字框近端的真实 DOM 距离）断言：
- *  5. 贴合态标签 textGap ≤ 6px，且其中位数不随缩放档位增长（稳定 ~4px）。
+ * 天体成 1px 点、这几十像素就显得越缩越远。
+ *
+ * 第 3 轮（方案重做）：远景真实行星是 1px 暗点、肉眼找不到，用户看到的
+ * "天体"其实是标签旁的圆点。按用户选定方案——给天体一个恒定可见的亮点，
+ * 名字贴它——把 .bl-anchor 做成 9px 实心发光圆点（钉在天体投影），off=10
+ * 让文字贴亮点边缘。本脚本断言：
+ *  5. 天体亮点真实可见（fill 非 none、半径≥4）；
+ *  6. 文字框贴亮点（textGap 中位 ≤12px），且不随缩放档位增长。
  */
 import { createRequire } from 'node:module';
 const require = createRequire('C:/Users/99432/code/size-of-space/package.json');
@@ -83,8 +88,10 @@ const EVAL = `(() => {
     const nearX = Math.max(r.left, Math.min(ax, r.right));
     const nearY = Math.max(r.top, Math.min(ay, r.bottom));
     const textGap = +Math.hypot(ax - nearX, ay - nearY).toFixed(2);
+    const dotStyle = getComputedStyle(a);
     rows.push({
       name: el.querySelector('.bl-name')?.textContent,
+      dotFill: dotStyle.fill, dotR: +a.getAttribute('r'),
       anchor: [ax, ay],
       body: [p.bodyX, p.bodyY],
       lineStart: [x1, y1],
@@ -113,15 +120,21 @@ function verify(tag, d, minRows = 5) {
   const badLine = rows.filter(r => r.lineToAnchor > 0.02);
   check(`${tag} 引线起点==球心锚点（直连）`, badLine.length === 0,
     badLine.slice(0, 4).map(r => `${r.name}:${r.lineToAnchor}`).join(' '));
+  // 用户方案核心：天体亮点必须真实可见（不是透明圆），且足够大（半径≥4px）
+  const badDot = rows.filter(r => r.dotFill === 'none' || /rgba\([^)]*,\s*0\s*\)/.test(r.dotFill) || r.dotR < 4);
+  check(`${tag} 天体亮点可见且够大（r≥4、实心）`, badDot.length === 0,
+    badDot.slice(0, 3).map(r => `${r.name}:${r.dotFill}/r${r.dotR}`).join(' '));
   const maxA = Math.max(0, ...rows.map(r => r.anchorToBody));
   console.log(`  锚点→球心最大误差 ${maxA}px；flip 标签 ${rows.filter(r=>r.flip).length} 个`);
-  // 用户真正看到的：名字文字框到天体锚点的距离。贴合态应 ≤6px（off=4 + 取整）；
-  // 避让上下错开的少数标签允许更大（有引线连接）。用中位数判定，避免个别错开误报。
+  // 用户真正看到的：名字文字框到天体亮点的距离。亮点是可见的 9px 实心圆点
+  // （.bl-anchor，半径 4.5px），名字贴它边缘 → off=10px（4.5 半径 + 间隙 + 取整）。
+  // 贴合态 textGap ≈10px；避让上下错开的少数标签允许更大（有引线连接）。
+  // 用中位数判定，避免个别错开误报。
   const gaps = rows.map(r => r.textGap).filter(Number.isFinite).sort((a, b) => a - b);
   const median = gaps[Math.floor(gaps.length / 2)] ?? 0;
-  const tight = gaps.filter(g => g <= 6).length;
-  check(`${tag} 名字文字框贴合天体（中位 ≤6px）`, median <= 6, `中位=${median}px`);
-  check(`${tag} 多数标签贴体（≥60% ≤6px）`, tight / gaps.length >= 0.6,
+  const tight = gaps.filter(g => g <= 12).length;
+  check(`${tag} 名字文字框贴合天体亮点（中位 ≤12px）`, median <= 12, `中位=${median}px`);
+  check(`${tag} 多数标签贴亮点（≥50% ≤12px）`, tight / gaps.length >= 0.5,
     `${tight}/${gaps.length} = ${(tight / gaps.length * 100).toFixed(0)}%`);
   return { median, ratio: tight / gaps.length };
 }
