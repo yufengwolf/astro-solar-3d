@@ -309,3 +309,17 @@
 **验证**：新增 `check:label-center`（真实 Chrome CDP，**39/39**）——太阳系 0~7 档 + 土星/海王星滚轮拉远，每档断言"锚点 cx/cy == 球心投影（≤0.02px）""引线起点 == 球心锚点"，实测误差恒 **0px**；截图确认远距全景每个标签前的小白点精确落在天体中心、引线直连。`check:moon-orbit-labels` 的 A~E 组断言全过（脚本末尾 E 组导航等待段有既有超时，非本次改动引入）。轨道参考面 / 轨道线永远可见 / 跃迁缩放节奏全回归通过。
 
 **遗留（既有，与本次无关）**：`npm run check` 14 条环外沿警告未动。
+
+## 18. 名字贴体真正落地：去掉 off 推远，文字框紧贴球心锚点（2026-12-12）
+
+用户第 N+1 轮反馈"完全没改进、越缩越夸张"。**上轮修复是自证**：`check:label-center` 断言"锚点 == 球心 == 引线起点"（都是同一段代码写的 `bodyX/Y`，天然重合 0px），但用户看的根本不是锚点，而是**名字文字框到天体点的距离**。独立量测（文字框近端到锚点的 DOM 距离）证实：之前 `off = max(6, min(40, max(pxR,showcaseR)+5))` 让文字离锚点 **8~36px**（彗星 showcaseR=24 → 29px，太阳近景 pxR=14 → 19px），且缩小后天体成 1px 点、锚点固定 2.6px，这几十像素相对 1px 就显得"越缩越夸张"。
+
+**改动**：
+- `src/main.js`：`off` 固定为 **4px**，不再随球半径 `pxR` / 彗发 `showcaseR` 增长。文字框近端几乎贴住球心锚点，引线自然缩短到 <2px 而隐藏（贴合态看不到引线）。文字自带半透明底，压在球上仍可读。
+- `src/style.css`：引线加亮加粗（stroke 0.42→0.72、width 1→1.3）；避让上下错开的少数标签能看清连线属于哪个天体。
+- `src/main.js`：避让重叠检测的 padding 4px/2px 收紧到 1px，标签排布更紧凑、减少不必要的错开。
+- `scripts/check-label-center-browser.mjs` EVAL 新增 `textGap`（锚点到文字框近端的真实 DOM 最短距离），verify 断言"中位 ≤6px""≥60% 标签 ≤6px"，并新增跨档断言"太阳系 0~7 档 textGap 中位数极差 <4px"——直接证明"间隔不随缩放放大"。
+
+**验证**：`check:label-center` **64/64**（含新增贴体/跨档稳定断言，实测各档中位恒 4px）；`check:moon-orbit-labels`、`check:orbit-frames-browser`、`check:orbit-always-visible`、`check:warp-zoom-pace` 及静态套件 `orbit-elements`/`extended-moons`/`orbits`/`orbit-frames` 全过。截图确认太阳系远景、土星卫星页名字均贴住天体点，避开重叠的少数有清晰引线连接。
+
+**教训**：验证必须量用户眼睛看到的东西（文字框↔天体），不能量自己代码写的中间量（锚点↔同一个坐标源）自证。

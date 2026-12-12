@@ -3074,9 +3074,13 @@ export function start(system) {
         && closeup.backdrops[closeup.backdropIndex]?.ids.includes('sun');
       const bodyX = (_labelV.x * 0.5 + 0.5) * W;
       const bodyY = (-_labelV.y * 0.5 + 0.5) * H;
-      // 名字紧贴天体：偏移 = 球体/展示物半径 + 5px 间距，上限 40px。
-      // 小天体 pxR≈0 时只偏 5px，名字就贴在点旁边，不再"隔着几十像素"。
-      const off = Math.max(6, Math.min(40, Math.max(pxR, showcaseR) + 5));
+      // 名字必须紧贴天体点，不能用球半径/展示物半径去推远：
+      // 之前 off = max(6, min(40, max(pxR,showcaseR)+5))，天体越大或彗发越大，
+      // 名字离锚点越远（实测 8~36px）。缩小时天体缩成 1px 点、锚点固定 2.6px，
+      // 这几十像素就成了"越缩越夸张的间隔"。用户要的是任何缩放下名字都贴着天体，
+      // 所以固定一个小间距（4px）：文字框近端几乎贴住锚点，引线自然缩短到隐藏。
+      // 文字自带半透明底，压在球上仍可读；避让只在名字互相重叠时才上下错开。
+      const off = 4;
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
         id, row, off, pxR, showcaseR, bodyX, bodyY, dCam,
@@ -3118,7 +3122,7 @@ export function start(system) {
         if (x < -40 || x + row.w > W - 8 || y < 4 || y + row.h > H - 8) continue;
         const box = { x1: x, y1: y, x2: x + row.w, y2: y + row.h };
         const clash = placed.some((p) =>
-          box.x1 < p.x2 + 4 && box.x2 + 4 > p.x1 && box.y1 < p.y2 + 2 && box.y2 + 2 > p.y1);
+          box.x1 < p.x2 + 1 && box.x2 + 1 > p.x1 && box.y1 < p.y2 + 1 && box.y2 + 1 > p.y1);
         if (!clash) { put = { x, y, box, flip: dx < 0 }; break; }
       }
       if (!put) { hide(row); continue; }

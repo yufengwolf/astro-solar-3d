@@ -11,6 +11,14 @@
  *  2. 引线 .bl-lead 起点 == 锚点（直连球心，不再收短半径）；
  *  3. 标签框避让到任意侧/任意档位，锚点都不跟着偏移；
  *  4. 太阳系 0~7 档 + 卫星页滚轮缩放，全程误差为 0。
+ *
+ * 第 2 轮补充（2026-12-12）：用户反馈"完全没改进，越缩越夸张"。
+ * 根因是上面几条全是「自证」——锚点和引线起点都是代码写的同一个值，
+ * 天然重合；用户真正看到的是「名字文字框」到「天体点」的距离，之前
+ * off = max(6, min(40, max(pxR,showcaseR)+5)) 让它达 8~36px，且缩小后
+ * 天体成 1px 点、这几十像素就显得越缩越远。修复：off 固定 4px。
+ * 本脚本新增 textGap（锚点到文字框近端的真实 DOM 距离）断言：
+ *  5. 贴合态标签 textGap ≤ 6px，且其中位数不随缩放档位增长（稳定 ~4px）。
  */
 import { createRequire } from 'node:module';
 const require = createRequire('C:/Users/99432/code/size-of-space/package.json');
@@ -69,6 +77,12 @@ const EVAL = `(() => {
     const ax = +a.getAttribute('cx'), ay = +a.getAttribute('cy');
     const p = byId[id] || {};
     const x1 = +ln?.getAttribute('x1'), y1 = +ln?.getAttribute('y1');
+    // 用户真正看到的间隔：球心锚点到名字文字框近端的真实 DOM 距离。
+    // 用点到矩形最短距离（比只量水平边更准，覆盖上下错开的避让态）。
+    const r = el.getBoundingClientRect();
+    const nearX = Math.max(r.left, Math.min(ax, r.right));
+    const nearY = Math.max(r.top, Math.min(ay, r.bottom));
+    const textGap = +Math.hypot(ax - nearX, ay - nearY).toFixed(2);
     rows.push({
       name: el.querySelector('.bl-name')?.textContent,
       anchor: [ax, ay],
@@ -77,6 +91,7 @@ const EVAL = `(() => {
       flip: el.classList.contains('flip'),
       anchorToBody: +Math.hypot(ax - (p.bodyX ?? ax), ay - (p.bodyY ?? ay)).toFixed(3),
       lineToAnchor: +Math.hypot(x1 - ax, y1 - ay).toFixed(3),
+      textGap,
     });
   }
   return JSON.stringify({rows});
@@ -100,20 +115,36 @@ function verify(tag, d, minRows = 5) {
     badLine.slice(0, 4).map(r => `${r.name}:${r.lineToAnchor}`).join(' '));
   const maxA = Math.max(0, ...rows.map(r => r.anchorToBody));
   console.log(`  锚点→球心最大误差 ${maxA}px；flip 标签 ${rows.filter(r=>r.flip).length} 个`);
+  // 用户真正看到的：名字文字框到天体锚点的距离。贴合态应 ≤6px（off=4 + 取整）；
+  // 避让上下错开的少数标签允许更大（有引线连接）。用中位数判定，避免个别错开误报。
+  const gaps = rows.map(r => r.textGap).filter(Number.isFinite).sort((a, b) => a - b);
+  const median = gaps[Math.floor(gaps.length / 2)] ?? 0;
+  const tight = gaps.filter(g => g <= 6).length;
+  check(`${tag} 名字文字框贴合天体（中位 ≤6px）`, median <= 6, `中位=${median}px`);
+  check(`${tag} 多数标签贴体（≥60% ≤6px）`, tight / gaps.length >= 0.6,
+    `${tight}/${gaps.length} = ${(tight / gaps.length * 100).toFixed(0)}%`);
+  return { median, ratio: tight / gaps.length };
 }
 
 // A. 太阳系 0~7 档：档位切换不改变锚点与球心的重合
 {
   const t = await openTab(`${BASE}/solar.html?debug=1`);
+  const medians = [];
   let d = await evalJSON(t, EVAL);
-  verify('太阳系档0', d, 12);
+  const v0 = verify('太阳系档0', d, 12); medians.push(v0?.median);
   for (let tier = 1; tier <= 7; tier++) {
     const r = await evalJSON(t, `(()=>{try{window.__astro.setTierInstant(${tier});return JSON.stringify({ok:true})}catch(e){return JSON.stringify({ok:false})}})()`);
     if (!r.ok) break;
     await new Promise(r => setTimeout(r, 400));
     d = await evalJSON(t, EVAL);
-    verify(`太阳系档${tier}`, d, 12);
+    const v = verify(`太阳系档${tier}`, d, 12); medians.push(v?.median);
   }
+  // 用户核心诉求："越缩小间隔越夸张"。修复后各档中位数应稳定在 ~4px，
+  // 最大值与最小值之差 < 4px，证明间隔不再随缩放放大。
+  const valid = medians.filter(Number.isFinite);
+  const spread = Math.max(...valid) - Math.min(...valid);
+  check('名字贴合度不随缩放退化（各档中位差 <4px）', spread < 4,
+    `各档中位=[${medians.join(', ')}] 极差=${spread}`);
   check('太阳系无 JS 异常', t.errors.length === 0, t.errors.slice(0, 2).join(' | '));
   await fetch(`${CDP}/json/close/${t.tab.id}`); t.ws.close();
 }
