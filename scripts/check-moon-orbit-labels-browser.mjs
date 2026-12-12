@@ -96,12 +96,19 @@ const EVAL_LABELS = `(() => {
              y:(-dot(rel,up)/(z*th)*0.5+0.5)*H };
   }).filter(Boolean);
   const rows = [];
-  // 锚点是球心的唯一真值：读 .bl-anchor 的 cx/cy，对比 orbitPositions 投影。
-  // 引线终点现在是标签框边缘，不再是球心，所以不能用 x2/y2 测贴体。
-  for (const a of document.querySelectorAll('#bodyLabelLeads .bl-anchor')) {
-    if (a.style.display === 'none') continue;
-    const ax = parseFloat(a.getAttribute('cx'));
-    const ay = parseFloat(a.getAttribute('cy'));
+  // 球心投影真值：从 labelProbe 取 bodyX/bodyY（canvas 已对齐视口，等于屏幕坐标），
+  // 对比 orbitPositions 投影，验证名字锚定的就是真实轨道天体本身。
+  // 旧版读 .bl-anchor.cx/cy —— 那是画在标签旁的假亮点，已被移除。
+  // 探针每帧 push，多帧累积；按 id 取最后一条才是本帧真值。
+  const probe = window.__astro.labelProbe?.() || [];
+  const lastById = new Map();
+  for (const p0 of probe) lastById.set(p0.id, p0);
+  const shown = new Set([...document.querySelectorAll('#bodyLabels .bl-item')]
+    .filter(e => e.style.display !== 'none').map(e => e.getAttribute('data-id')));
+  for (const p0 of lastById.values()) {
+    if (!shown.has(p0.id)) continue;
+    const ax = p0.bodyX, ay = p0.bodyY;
+    if (!Number.isFinite(ax) || !Number.isFinite(ay)) continue;
     let best = Infinity;
     for (const p of pts) best = Math.min(best, Math.hypot(p.x-ax, p.y-ay));
     rows.push({ gap: Math.round(best) });

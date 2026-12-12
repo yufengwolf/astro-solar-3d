@@ -73,8 +73,9 @@
     "check:angular-lod-browser": "node scripts/check-angular-lod-browser.mjs",
     "check:struct-cloud-visibility": "node scripts/check-struct-cloud-visibility-browser.mjs",
     "check:moon-orbit-labels": "node scripts/check-moon-orbit-labels-browser.mjs",
-    "check:label-attachment": "node scripts/check-label-center-browser.mjs",
-    "check:label-center": "node scripts/check-label-center-browser.mjs",
+    "check:label-attachment": "node scripts/check-label-on-body-pixels.mjs",
+    "check:label-center": "node scripts/check-label-on-body-pixels.mjs",
+    "check:label-on-body-pixels": "node scripts/check-label-on-body-pixels.mjs",
     "check:warp-zoom-pace": "node scripts/check-warp-zoom-pace-browser.mjs"
   },
   "devDependencies": {

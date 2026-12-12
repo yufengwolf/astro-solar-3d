@@ -564,6 +564,14 @@ export function start(system) {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
+  // ⚠️ canvas 必须相对视口 (0,0) 定位，不能待在 body 的 normal flow 里：
+  // body 有 padding-left: var(--rail-w)=236px（首页左导航占位），static 的 canvas
+  // 会被推到 x=236，但相机投影 / 标签投影 / 射线拾取全部按窗口 (0,0) 算——
+  // 于是真实球体画在屏幕 x+236，名字锚点却写在 x，恒差一个 rail 宽度，
+  // 这正是「亮点永远贴不到球体上」的根因。改 fixed left/top:0 后三者坐标统一。
+  Object.assign(renderer.domElement.style, {
+    position: 'fixed', left: '0', top: '0', zIndex: '1',
+  });
   document.body.appendChild(renderer.domElement);
   // 3D 页面不需要页面级滚动（菜单 / 比例尺 / 地图抽屉都是 fixed），
   // 关掉可避免个别平台把 canvas 溢出算成滚动条，滚轮也能全部交给相机。
@@ -2974,15 +2982,10 @@ export function start(system) {
       }
       el.appendChild(text);
       labelLayer.appendChild(el);
-      // 天体可见亮点：SVG 圆钉在天体投影点（cx/cy 同帧投影），恒定大小、100% 可见。
-      // 远景真实行星是 1px 暗点、肉眼找不到；这个亮点就是用户能看到的天体，
-      // 名字贴它边缘。用 DOM 而非 3D sprite（后者在 composer/bloom 链路里不可见）。
-      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      dot.setAttribute('class', 'bl-anchor');
-      dot.setAttribute('data-id', id);
-      dot.setAttribute('r', '4.5');
-      dot.style.display = 'none';
-      leadLayer.appendChild(dot);
+      // 名字直接贴真实 3D 球体：不再画任何 DOM 假亮点。
+      // 之前用 .bl-anchor 假圆点冒充天体，圆点钉在标签旁、真实球体因 canvas
+      // 被 body padding 推到 x+236，用户看到的「天体亮点」根本不是球体本身。
+      // 现在 canvas 与投影统一坐标，球在哪，名字就贴在哪。
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
       line.setAttribute('class', 'bl-lead');
       line.style.display = 'none';
@@ -2999,7 +3002,7 @@ export function start(system) {
       const weight = central ? -1
         : (type === 'nebula' || type === 'cluster' || type === 'blackhole') ? 0
         : type === 'star' ? 2 : 1;
-      labelRows.set(id, { el, dot, line, node, w, h: note ? 30 : 18, weight });
+      labelRows.set(id, { el, line, node, w, h: note ? 30 : 18, weight });
     };
 
     for (const [id, node] of byId) add(id, node, node.def);
@@ -3021,7 +3024,6 @@ export function start(system) {
     if (!labelLayer) return;
     const hide = (row) => {
       row.el.style.display = 'none';
-      row.dot.style.display = 'none';
       row.line.style.display = 'none';
     };
     // renderer 要到 composer.render() 才刷新 matrixWorldInverse；这里在渲染前
@@ -3059,13 +3061,15 @@ export function start(system) {
         && closeup.backdrops[closeup.backdropIndex]?.ids.includes('sun');
       const bodyX = (_labelV.x * 0.5 + 0.5) * W;
       const bodyY = (-_labelV.y * 0.5 + 0.5) * H;
-      // 名字贴着天体可见亮点（SVG 圆点，半径 4.5px）的边缘：off = 4.5 + 间隙。
-      // 锚点现在是"看得见的天体"（DOM 亮点），文字贴它边缘就是紧贴天体；
-      // 早先 off 随球半径/彗发增长（8~36px）且锚点是看不见的空气点，才显得隔很远。
-      const off = 10;
+      // 名字紧贴真实 3D 球体边缘：偏移 = 球的屏幕半径 + 一个固定小间隙。
+      // 这样远景 1~3px 的球，名字就在它边上 7~9px；近景大球名字贴着球皮；
+      // 缩放时随 pxR 连续变化，绝不出现「越缩越远」的固定大空隙。
+      // 上限 42px：特写时球可能占几百像素，没必要把名字推那么远，贴球皮即可。
+      const sphereR = Math.max(pxR, showcaseR);
+      const off = Math.max(7, Math.min(42, sphereR + 5));
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
-        id, row, off, pxR, showcaseR, bodyX, bodyY, dCam,
+        id, row, off, pxR, sphereR, bodyX, bodyY, dCam,
         sy: bodyY - row.h * 0.5,
         // 选中/锚点最优先，其次中心天体，再按离相机由近到远——近的先把位置占了
         pri: id === selected?.id ? -3 : (isAnchor ? -2 : row.weight < 0 ? -1 : 0),
@@ -3089,7 +3093,7 @@ export function start(system) {
       placed.push({ x1: r.left - 4, y1: r.top - 2, x2: r.right + 4, y2: r.bottom + 2 });
     }
     for (const it of items) {
-      const { id, row, off, pxR, bodyX, bodyY, sy } = it;
+      const { id, row, off, pxR, sphereR, bodyX, bodyY, sy } = it;
       // 一个位置放不下就换位置，而不是直接把名字丢掉。候选从"紧贴天体"开始，
       // 依次右/左、上下错开一行；都放不下才收起（此时由更远的天体让位）。
       const dxR = off, dxL = -off - row.w;
@@ -3112,28 +3116,20 @@ export function start(system) {
       row.el.style.display = '';
       row.el.classList.toggle('flip', put.flip);
       row.el.style.transform = `translate(${Math.round(put.x)}px, ${Math.round(put.y)}px)`;
-      // 用户把标签里的圆点当成天体标记，所以引线必须从圆点中心出发。
-      // 圆点始终在靠天体的一端：非 flip 时标签在天体右侧、圆点在左端；
-      // flip 时标签在左侧、CSS row-reverse 把圆点翻到右端。之前的版本
-      // 圆点固定在左端、引线却从另一侧出发，看起来就像名字和天体隔了
-      // 一整行字的距离——这才是反复调偏移量都解决不了的真正原因。
-      // 球心锚点：直接钉在 bodyX/bodyY —— 与天体本体同一帧、同一投影，
-      // 不叠加任何标签偏移，因此任何缩放下与球心的误差恒为 0。
-      row.dot.setAttribute('cx', bodyX.toFixed(2));
-      row.dot.setAttribute('cy', bodyY.toFixed(2));
-      row.dot.style.display = '';
-      // 引线从锚点（球心）直连标签框靠近天体那一侧的边缘中点。
-      // 不再在球心方向上收短 k*半径：球心是唯一真值，收短就重新引入随
-      // 半径变化的偏移，缩放后又被放大。文字框摆多远由避让决定，引线如实连接。
+      // 引线从球心连到标签框靠近天体那一侧的边缘中点。名字已按 pxR 贴球皮，
+      // 这条线通常只有几个像素，仅当避让把名字挪开时才变长、提示归属。
       const ex = put.flip ? Math.round(put.x) + row.w : Math.round(put.x);
       const ey = put.y + row.h * 0.5;
+      // 真值探针：bodyX/Y 是天体世界坐标投影（canvas 已对齐视口，故等于屏幕坐标），
+      // labelNear = 标签框靠近球心一侧的边缘 X，textGap = 名字框到球皮的像素间隙。
+      // 验证脚本用「截图里的真实球体像素中心」而非本探针自证，探针仅辅助定位。
       if (labelProbe) labelProbe.push({
         id,
         name: row.el.querySelector('.bl-name')?.textContent,
         bodyX: +bodyX.toFixed(2), bodyY: +bodyY.toFixed(2),
-        anchorX: +bodyX.toFixed(2), anchorY: +bodyY.toFixed(2),
-        pxR: +pxR.toFixed(2), off,
-        gap: 0, // 锚点坐标直接由 bodyX/Y 写入，误差恒为 0
+        labelX: +ex.toFixed(2), labelY: +ey.toFixed(2),
+        pxR: +pxR.toFixed(2), sphereR: +sphereR.toFixed(2), off,
+        textGap: +(Math.abs(ex - bodyX) - sphereR).toFixed(2),
       });
       const dx = ex - bodyX, dy = ey - bodyY;
       const len = Math.hypot(dx, dy);

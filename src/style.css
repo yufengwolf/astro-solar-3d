@@ -559,16 +559,6 @@ p {
     stroke: rgba(255, 255, 255, 0.85);
     stroke-width: 1.2;
 }
-/* 天体可见亮点：钉在天体投影点（cx/cy == 世界坐标同帧投影），恒定 5px 实心白点
-   + 柔光。远景真实行星是 1px 暗点、肉眼找不到，这个亮点就是用户能看到的"天体"。
-   名字贴它边缘（off≈10），引线只在避让错开时才明显。用 DOM 而非 3D sprite：
-   3D marker 在 composer/bloom 链路里会因 scale/剔除不可见，DOM 层 100% 可控且精确。 */
-.bl-anchor {
-    fill: #ffffff;
-    stroke: rgba(120, 160, 220, 0.9);
-    stroke-width: 1;
-    filter: drop-shadow(0 0 4px rgba(180, 215, 255, 0.95));
-}
 .bl-item.type-star { color: #fff0b8; }
 .bl-item.type-nebula { color: #ff9fc8; }
 .bl-item.type-cluster { color: #ffe2a8; }
