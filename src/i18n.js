@@ -320,6 +320,8 @@ const VIEW_EN = {
   '北欧群': 'Norse group',
   '北欧逆行群': 'Norse retrograde group',
   '远距不规则群': 'Distant irregulars',
+  // 全天星空双视角
+  '天球仪（球外）': 'Celestial globe (outside)', '球心视角': 'Inside the sphere',
 };
 const INFO_KEY_EN = {
   '类型': 'Type', '距离': 'Distance', '银道坐标': 'Galactic coordinates', '简介': 'Notes',

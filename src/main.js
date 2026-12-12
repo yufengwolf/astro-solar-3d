@@ -439,8 +439,9 @@ function makeDistantGalaxy(def) {
  * @param {string} [frameTo] 覆盖 system.camera.frameTo
  * @returns {{pos: THREE.Vector3, target: THREE.Vector3, maxDistance: number}}
  */
-function cameraPose(system, camera, frameTo) {
-  const cam = system.camera ?? {};
+function cameraPose(system, camera, frameTo, camOverride) {
+  // 多视角的每一档可自带相机参数（全天星空：球外 / 球心），未指定才用页面默认。
+  const cam = camOverride ?? system.camera ?? {};
   const radius = frameRadius(system, frameTo);
 
   // 天球视角：相机就在球心（原点），朝星座中心方向看出去。
@@ -535,6 +536,14 @@ function dimStarfieldNearSun(col, pos) {
 }
 
 export function start(system) {
+  // 全天星空双视角的运行时状态：'globe'（球外天球仪）/ 'inside'（球心转头）。
+  // 其余页面保持 'normal'。所有 globe 专属分支都走 globeView()，切档时改
+  // viewMode 即可，不改动 system.globe 常量，也不会污染单星座页。
+  let viewMode = system.globe ? 'globe' : (system.celestial ? 'inside' : 'normal');
+  const globeView = () => viewMode === 'globe' && !!system.globe;
+  const insideView = () => viewMode === 'inside';
+  let globeShell = null, globeRim = null;
+
   // 当前页面在宇宙层级树里的位置。导航条、滚轮「上浮 / 下钻」边界全部从这里取，
   // 不再依赖每个 system 各自硬编码的 parentSystem / zoomOutTo / childSystem。
   const currentNodeId = resolveCurrentId();
@@ -610,8 +619,12 @@ export function start(system) {
   // rotate 是绕 target 转相机，会把相机移出球心，所以整个禁掉，用下面的
   // 独立拖拽直接改视线方向 target）。
   let skyDrag = null;
-  if (system.lockCamera) {
-    controls.enabled = false;
+  // 单星座页（lockCamera）始终锁球心；全天星空则两个视角共用这套转头拖拽，
+  // 但只有切到「球心视角」时才接管指针，球外天球仪仍交给 OrbitControls。
+  if (system.lockCamera || system.globe) {
+    // 初始档位：单星座页锁球心（禁 OrbitControls）；全天星空默认球外天球仪，
+    // 交给 OrbitControls；切到球心视角时由 applyView() 再禁用。
+    controls.enabled = !system.lockCamera;
     const R = system.celestial.radius;
     const dom = renderer.domElement;
     let dragging = false, lastX = 0, lastY = 0, moved = 0;
@@ -632,14 +645,14 @@ export function start(system) {
     const speed = () => (camera.fov * Math.PI / 180) / Math.max(400, window.innerHeight) * 1.5;
 
     dom.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !insideView()) return;
       dragging = true; moved = 0;
       lastX = e.clientX; lastY = e.clientY;
       vx = vy = 0;
       dom.setPointerCapture?.(e.pointerId);
     });
     dom.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
+      if (!dragging || !insideView()) return;
       const dx = e.clientX - lastX, dy = e.clientY - lastY;
       lastX = e.clientX; lastY = e.clientY;
       moved += Math.abs(dx) + Math.abs(dy);
@@ -656,7 +669,7 @@ export function start(system) {
     dom.addEventListener('pointerup', endDrag);
     dom.addEventListener('pointercancel', endDrag);
     // 触控板双指缩放也禁掉：视角跨度固定，转动即可看完整幅图案。
-    dom.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+    dom.addEventListener('wheel', (e) => { if (insideView()) e.preventDefault(); }, { passive: false });
 
     skyDrag = {
       stop() { vx = vy = 0; },
@@ -894,6 +907,7 @@ export function start(system) {
       })
     );
     shell.name = 'globe:shell';
+    globeShell = shell;
     scene.add(shell);
     // 边缘辉光：BackSide 球壳只在球的"外圈"露出，制造柔和的天球轮廓光。
     // 用加法混合、低于 bloom 阈值的亮度，避免烧成白边。
@@ -913,6 +927,7 @@ export function start(system) {
       })
     );
     rim.name = 'globe:rim';
+    globeRim = rim;
     scene.add(rim);
   }
 
@@ -2021,7 +2036,7 @@ export function start(system) {
     // 真正的相机定位放到跃迁峰值帧执行：光条拉到最亮、画面最模糊时切过去，
     // 用户看到「跃迁 → 清晰落定在该天体」，而不是镜头平移或瞬间跳变。
     const land = () => {
-      if (system.globe && def.celestialPos) {
+      if (globeView() && def.celestialPos) {
         // 天球仪：点一颗亮星 = 把球转到该星正对镜头，不跟随、不飞离球外。
         const dir = new THREE.Vector3(...def.celestialPos).normalize();
         controls.target.set(0, 0, 0);
@@ -2435,14 +2450,53 @@ export function start(system) {
   let flying = false;
   function applyView(idx) {
     stopFollow();
-    const pose = cameraPose(system, camera, views[idx].frameTo);
-    controls.minDistance = Math.max(0.05, system.bodies[0].size * 0.3);
+    const view = views[idx] ?? {};
+    const prevMode = viewMode;
+    viewMode = view.mode ?? (system.globe ? 'globe' : system.celestial ? 'inside' : 'normal');
+    if (view.fov) {
+      camera.fov = view.fov;
+      camera.updateProjectionMatrix();
+      updateCometViewport(camera, window.innerHeight);
+    }
+    if (system.globe) {
+      const on = globeView();
+      if (globeShell) globeShell.visible = on;
+      if (globeRim) globeRim.visible = on;
+      controls.enabled = on;
+    }
+    const pose = cameraPose(system, camera, view.frameTo, view.camera);
+    // 视角切换尽量保留用户正在看的天空方位，别突然翻到另一半球。
+    const R = system.celestial?.radius ?? 100;
+    if (insideView()) {
+      // 球外 → 球心：镜头从原球外方向钻进球心，仍朝刚才面对的那片天。
+      const dir = prevMode === 'globe'
+        ? camera.position.clone().normalize()
+        : controls.target.clone().normalize();
+      pose.pos.set(0, 0, 0);
+      pose.target.copy(dir.lengthSq() > 1e-6 ? dir.multiplyScalar(R) : new THREE.Vector3(R, 0, 0));
+    } else if (globeView() && prevMode === 'inside') {
+      // 球心 → 球外：从刚才的视线方向退到球外，看到的是同一面天空。
+      const dir = controls.target.clone().normalize();
+      if (dir.lengthSq() > 1e-6) pose.pos.copy(dir.multiplyScalar(pose.pos.length()));
+    }
+    controls.minDistance = globeView()
+      ? (view.camera?.minZoom ?? system.camera?.minZoom ?? 0.05)
+      : insideView() ? 0 : Math.max(0.05, system.bodies[0].size * 0.3);
     controls.maxDistance = pose.maxDistance;
     homePosition = pose.pos.toArray();
     homeVec.copy(pose.pos);
     flyPos.copy(pose.pos);
     flyTarget.copy(pose.target);
-    flying = true;
+    // 球外 ↔ 球心是两种投影，飞行插值中途会穿过球壳/远离球心、投影全错。
+    // 模式切换直接落位；同模式内的取景档（卫星系统那些）仍保留飞行过渡。
+    if (viewMode !== prevMode) {
+      camera.position.copy(pose.pos);
+      controls.target.copy(pose.target);
+      camera.lookAt(controls.target);
+      flying = false;
+    } else {
+      flying = true;
+    }
     selected = null;
     isMoving = false;
     isZoomingOut = false;
@@ -3007,12 +3061,13 @@ export function start(system) {
       // 飞行过渡期间相机位姿与朝向已由 warp.update 写入（含 camera.lookAt），
       // 跳过 controls.update() 与天球分支：阻尼 / min-max clamp / 球心归零
       // 都会与位姿插值互拽，破坏「一路飞过去并落定」的观感。
-    } else if (system.celestial && !system.globe) {
-      // 单星座天球视角：相机固定在球心，OrbitControls 的 update() 会把它拉回
-      // target 周围（实测会漂到 target×0.98），所以整个跳过；
-      // 视线方向由上面的 pointermove 直接改 controls.target。
+    } else if (system.celestial && !globeView()) {
+      // 球心视角（单星座页 + 全天星空第二档）：相机固定在球心，OrbitControls
+      // 的 update() 会把它拉回 target 周围（实测漂到 target×0.98），整个跳过；
+      // 视线方向由 pointermove 直接改 controls.target。切换视角的飞行动画期间
+      // 不强行归零，否则从球外飞进来的过程会瞬间跳到球心。
       skyDrag?.inertia();
-      camera.position.set(0, 0, 0);
+      if (!(flying && !warp.flying)) camera.position.set(0, 0, 0);
       camera.lookAt(controls.target);
     } else {
       // 天球仪（globe）：相机在球外，OrbitControls 绕球心转 = 视觉上转动整球。
@@ -3094,7 +3149,8 @@ export function start(system) {
     for (const sl of system.skyLabels ?? []) {
       const el = document.createElement('div');
       el.setAttribute('data-id', sl.id);
-      el.className = 'bl-item type-constellation';
+      // kind:'star' 是贴着真实星点的星名；其余是星座图案名。两者都是纯文字。
+      el.className = 'bl-item type-' + (sl.kind === 'star' ? 'star' : 'constellation');
       const text = document.createElement('span');
       text.className = 'bl-text';
       const name = document.createElement('span');
@@ -3113,7 +3169,7 @@ export function start(system) {
       labelRows.set(sl.id, {
         el, line, node: { group: anchor },
         w: Math.max(20, el.getBoundingClientRect().width), h: 18,
-        weight: 0, offOverride: 4,
+        weight: 0, offOverride: sl.offOverride ?? 4,
       });
     }
     // 太阳在 hasSun 的系统里是单独建的 sunMesh，不在 system.bodies / byId 中，
@@ -3155,7 +3211,7 @@ export function start(system) {
       // 天球仪：球壳会遮住背面天体，DOM 标签层却不受 3D 深度影响——
       // 手动剔除背面标签，否则转到某半球时会看到球背面透出来的名字。
       // 球心在原点、星点在半径 R 的球面上：P·Cam > R² 即前半球可见。
-      if (system.globe && _labelV.dot(camera.position) <
+      if (globeView() && _labelV.dot(camera.position) <
           system.globe.radius * system.globe.radius * 0.96) {
         hide(row);
         continue;
@@ -3348,7 +3404,7 @@ export function start(system) {
     const def = infoById.get(focusId);
     if (def?.celestialPos) {
       skyDrag?.stop();
-      if (system.globe) {
+      if (globeView()) {
         // 天球仪：把相机沿该星方向摆到球外、看向球心 = 转动球体让该星正对镜头。
         const dir = new THREE.Vector3(...def.celestialPos).normalize();
         controls.target.set(0, 0, 0);
@@ -3446,7 +3502,7 @@ export function start(system) {
     const def = infoById.get(id);
     if (system.celestial && def?.celestialPos) {
       skyDrag?.stop();
-      if (system.globe) {
+      if (globeView()) {
         const dir = new THREE.Vector3(...def.celestialPos).normalize();
         controls.target.set(0, 0, 0);
         camera.position.copy(dir.multiplyScalar(camera.position.length()));
@@ -3580,12 +3636,14 @@ export function start(system) {
           } : null,
           // 星座天球视角：确认「相机在球心、星按方向投影、连线已渲染」
           celestial: system.celestial ?? null,
-          // 天球仪：球壳在不在、黄道环点数、相机到球心距离（应在球外）
+          // 全天星空双视角：当前档位 + FOV + 球壳可见性 + 相机到球心距离
+          viewMode,
+          fov: +camera.fov.toFixed(1),
           globe: system.globe ? {
-            shell: !!scene.getObjectByName('globe:shell'),
-            rim: !!scene.getObjectByName('globe:rim'),
+            shell: !!globeShell && globeShell.visible,
+            rim: !!globeRim && globeRim.visible,
             eclipticSegments: (scene.getObjectByName('globe:ecliptic')?.geometry?.attributes?.position?.count ?? 0) / 2,
-            camDist: +camera.position.distanceTo(controls.target).toFixed(2),
+            camDist: +camera.position.length().toFixed(2),
             minDistance: +controls.minDistance.toFixed(2),
           } : null,
           constellationLines: constellationLines

@@ -29,7 +29,8 @@ async function open(lang) {
       labels: [...document.querySelectorAll('#bodyNav .bn-name')]
         .map(e => e.textContent.trim()).filter(Boolean).slice(0, 12),
       state: window.__astro?.state?.celestial?.abbr ?? null,
-      bodyCount: window.__astro?.state?.visibleBodies?.length ?? null
+      bodyCount: window.__astro?.state?.visibleBodies?.length ?? null,
+      extraStarLabels: document.querySelectorAll('#bodyLabels .bl-item[data-id^="starlabel:"]').length
     })`,
     returnByValue: true,
   });
@@ -50,5 +51,9 @@ if (!zhText.includes('心宿二')) { console.error('[!] 中文菜单无「心宿
 if (/Antares|Shaula/.test(zhText)) { console.error('[!] 中文菜单混入英文星名'); bad++; }
 if (!enText.includes('Antares')) { console.error('[!] 英文菜单无「Antares」'); bad++; }
 if (/心宿二|尾宿八/.test(enText)) { console.error('[!] 英文菜单混入中文星名'); bad++; }
+// 单星座页现在还在真实星点旁标注更多恒星（天蝎座 4 颗），不只有可点锚点。
+for (const [lang, r] of [['中文', zh], ['英文', en]]) {
+  if (r.extraStarLabels < 4) { console.error(`[!] ${lang}单座星名标注过少: ${r.extraStarLabels}`); bad++; }
+}
 if (bad) { console.error(`失败 ${bad} 项`); process.exit(1); }
 console.log('中英文星名浏览器验证通过');

@@ -149,14 +149,34 @@ export function starLabel(star, c, en) {
 
 /**
  * 本星座在视角页里做成「可点击锚点」的星：连线端点 + 最亮的几颗。
- * 其余 mag<=6.5 的暗星只进背景点云，不拾取、不标名——否则 168 颗星 +
- * 168 个标签会把天蝎座糊成一团白光（实测）。
+ * 其余 mag<=6.5 的暗星只进背景点云——否则 168 颗星全做成可点球体 +
+ * 168 个标签会把天蝎座糊成一团白光（实测）。这些星仍由 extraStarLabels()
+ * 在真实星点旁标名，只是不进左菜单/深链清单。
  * 导出给 scripts/gen-deeplinks.mjs 复用：单星深链只能指向真正可点的星，
  * 生成器与页面共用同一判定，不会随数据版本漂移。
  */
 export function anchorStarsOf(c) {
   const edgeHips = new Set(c.edges.flat());
   return c.stars.filter((s) => edgeHips.has(s.hip) || s.mag <= 2.2);
+}
+
+/**
+ * 给星座里更多恒星标名：按星等从亮到暗取前 limit 颗有正式名/拜耳名的星，
+ * 位置就是真实星点在天球上的投影（main.js 用 skyLabels 纯文字层绘制，
+ * 不造 3D 假亮点、不进左菜单）。excludeHips 里的星已有可点锚点+标签，跳过。
+ */
+function extraStarLabels(c, excludeHips, en, R, limit, maxMag) {
+  return c.stars
+    .filter((s) => !excludeHips.has(s.hip) && s.mag <= maxMag && (s.bayer || s.name || s.zhName))
+    .sort((a, b) => a.mag - b.mag)
+    .slice(0, limit)
+    .map((s) => ({
+      id: `starlabel:hip_${s.hip}`,
+      name: starLabel(s, c, en),
+      position: celestialDirection(s.ra, s.dec).map((v) => v * R),
+      kind: 'star',
+      offOverride: 5,
+    }));
 }
 
 /**
@@ -249,8 +269,10 @@ export function makeConstellationView(nodeId) {
     };
   });
 
-  // 背景暗星：本星座其余亮星，只画点不标名、不可拾取——保留"满天星"质感。
-  const faint = c.stars.filter((s) => !edgeHips.has(s.hip) && s.mag > 2.2);
+  // 背景星：除可点击锚点外的全部星都画成真实星点。连线端点里较暗的那些
+  // 以前既不进 bodies 也不进点云，只剩一条线的交点，现在也有可见星点承载标名。
+  const bodyHips = new Set(highlighted.map((s) => s.hip));
+  const faint = c.stars.filter((s) => !bodyHips.has(s.hip));
   const faintPoints = [];
   const faintColors = [];
   for (const s of faint) {
@@ -318,6 +340,8 @@ export function makeConstellationView(nodeId) {
     celestialGrid: celestialGrid(R),
     faintStars: { positions: faintPoints, colors: faintColors, count: faint.length },
     bodies,
+    // 更多恒星的名字贴在它们真实的星点上（纯文字，不造亮点、不进左菜单）。
+    skyLabels: extraStarLabels(c, bodyHips, en, R, 16, 4.5),
     intro: en
       ? `Sky view of ${c.en}. Star positions are true J2000 directions projected onto the celestial sphere; line pattern follows Stellarium's IAU western tradition (a convention, not physical structure). Distances are not to scale.`
       : `${c.zh}天球视角：星点是真实 J2000 方向在天球上的投影，连线来自 Stellarium 西方传统星图（约定，非物理结构）。星点远近不代表真实距离。`,
@@ -408,6 +432,16 @@ export function makeAllSkyView() {
     };
   });
 
+  // 每座再多标几颗有名字的亮星：位置就是上面 faintStars 里的真实星点，
+  // 文字层只写名字，不造 3D 亮点；已有可点锚点的亮星不重复标。
+  const bodyHips = new Set(bodies.map((b) => Number(b.id.slice(4))));
+  const starSkyLabels = new Map();
+  for (const c of CONSTELLATIONS) {
+    for (const sl of extraStarLabels(c, bodyHips, en, R, 6, 3.5)) {
+      if (!starSkyLabels.has(sl.id)) starSkyLabels.set(sl.id, sl);
+    }
+  }
+
   // 连线：88 座全部 Stellarium 边对，一次画完。
   const lineSegments = [];
   for (const c of CONSTELLATIONS) {
@@ -447,6 +481,21 @@ export function makeAllSkyView() {
       explicit: true, fov: 45, position: camPos, target: [0, 0, 0],
       maxZoom: camDist * 2.1, minZoom: R * 1.35,
     },
+    // 与卫星系统同款「取景范围」下拉：球外天球仪 ↔ 球心沉浸视角。
+    // 每档自带相机/FOV/模式，main.js 的 applyView() 负责运行时切换。
+    views: [
+      {
+        id: 'globe', label: '天球仪（球外）', mode: 'globe', fov: 45,
+        camera: {
+          explicit: true, position: camPos, target: [0, 0, 0],
+          maxZoom: camDist * 2.1, minZoom: R * 1.35,
+        },
+      },
+      {
+        id: 'inside', label: '球心视角', mode: 'inside', fov: 65,
+        camera: { explicit: true, position: [0, 0, 0], target: [R, 0, 0], maxZoom: R * 0.02 },
+      },
+    ],
     extent: R * 0.01,
     // globe 模式不用 lockCamera：交给 OrbitControls 绕球心转相机。
     // 仅单星座页（makeConstellationView）仍锁球心转头。
@@ -456,10 +505,10 @@ export function makeAllSkyView() {
     eclipticGrid: eclipticGrid(R),
     faintStars: { positions: faintPositions, colors: faintColors, count: allStars.size },
     bodies,
-    skyLabels,
+    skyLabels: [...skyLabels, ...starSkyLabels.values()],
     intro: en
-      ? 'A rotatable 3D celestial globe: 8,870 naked-eye stars (HYG v3.7, J2000 directions) and 88 IAU constellations on a sphere, with celestial equator and ecliptic rings. Drag to spin the globe (north and south), scroll to zoom. Constellation lines follow Stellarium’s western charting convention, not physical links.'
-      : '可自由旋转的 3D 天球仪：HYG v3.7 的 8870 颗肉眼星按 J2000 真实方向贴在球面上，叠加 IAU 88 星座，并画出赤道与黄道环。拖拽转动球体（南北半球都能转到），滚轮拉近拉远。连线是 Stellarium 西方传统星图约定，不是物理结构。',
+      ? 'Two views in one page: a rotatable 3D celestial globe (drag to spin, scroll to zoom) and an inside-the-sphere view (stand at Earth and turn your head). 8,870 naked-eye stars (HYG v3.7, J2000 directions), 88 IAU constellations, named stars, and celestial equator / ecliptic rings. Switch with the "View" dropdown. Constellation lines follow Stellarium’s western charting convention, not physical links.'
+      : '双视角全天星空：右上角「取景范围」可切换「天球仪（球外）」与「球心视角」。天球仪可拖拽转动整球、滚轮缩放；球心视角站在地球中心自由转头看天。8870 颗肉眼星按 J2000 真实方向投影，88 IAU 星座与更多亮星标名，附赤道/黄道环。连线是 Stellarium 西方传统星图约定，不是物理结构。',
     introSource: 'HYG v3.7 + Stellarium modern_iau',
   };
 }
