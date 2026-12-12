@@ -2955,6 +2955,7 @@ export function start(system) {
   // CSS2DRenderer：能同时跟随轨道运动 / 档位可见性，做屏幕空间避让，
   // 也不必和 composer 后处理抢渲染层。
   function buildBodyLabels() {
+    if (new URLSearchParams(location.search).has('debug')) labelProbe = [];
     leadLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     leadLayer.id = 'bodyLabelLeads';
     document.body.appendChild(leadLayer);
@@ -2968,12 +2969,11 @@ export function start(system) {
       // 宇宙层级页：点小到几乎看不见，所以第二行用文字点出类型与真实直径
       const note = def.labelNote ?? null;
       const el = document.createElement('div');
+      el.setAttribute('data-id', id);
       const type = typeOverride ?? bodyType(def);
       el.className = 'bl-item type-' + type + (note ? ' with-note' : '');
       // 按成员自身配色，免得所有星系的标签都是同一种暖黄、又「长得一样」
       if (def.labelColor) el.style.setProperty('--bl-color', def.labelColor);
-      const dot = document.createElement('span');
-      dot.className = 'bl-dot';
       const text = document.createElement('span');
       text.className = 'bl-text';
       const name = document.createElement('span');
@@ -2986,9 +2986,18 @@ export function start(system) {
         sub.textContent = note;
         text.appendChild(sub);
       }
-      el.appendChild(dot);
       el.appendChild(text);
       labelLayer.appendChild(el);
+      // 球心锚点：独立 SVG 圆，精确钉在天体世界坐标的屏幕投影点上。
+      // 旧版把装饰圆点放在标签框内（距框边 9px），缩放后与球心的固定偏移
+      // 被视觉放大，用户误以为圆点就是天体。现在锚点=球心，误差恒为 0；
+      // 标签框摆哪都行，引线从锚点拉到标签边缘。
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('class', 'bl-anchor');
+      dot.setAttribute('data-id', id);
+      dot.setAttribute('r', '2.6');
+      dot.style.display = 'none';
+      leadLayer.appendChild(dot);
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
       line.setAttribute('class', 'bl-lead');
       line.style.display = 'none';
@@ -3005,7 +3014,7 @@ export function start(system) {
       const weight = central ? -1
         : (type === 'nebula' || type === 'cluster' || type === 'blackhole') ? 0
         : type === 'star' ? 2 : 1;
-      labelRows.set(id, { el, line, node, w, h: note ? 30 : 18, weight });
+      labelRows.set(id, { el, dot, line, node, w, h: note ? 30 : 18, weight });
     };
 
     for (const [id, node] of byId) add(id, node, node.def);
@@ -3018,6 +3027,8 @@ export function start(system) {
   }
 
   const _labelV = new THREE.Vector3();
+  // 仅调试：每帧记录每个标签的圆点/球心/球半径，供 CDP 精确量测锚点误差。
+  let labelProbe = null;
   // 名字策略：视野内的天体一律标名，不因天体太小而隐藏（否则看到一堆轨道却
   // 不知有没有天体）。名字重叠时靠贪心避让只留一个，且按「离相机近的优先」，
   // 于是换一个视角、近的天体变了，显示的名字也跟着变。
@@ -3025,6 +3036,7 @@ export function start(system) {
     if (!labelLayer) return;
     const hide = (row) => {
       row.el.style.display = 'none';
+      row.dot.style.display = 'none';
       row.line.style.display = 'none';
     };
     // renderer 要到 composer.render() 才刷新 matrixWorldInverse；这里在渲染前
@@ -3067,7 +3079,7 @@ export function start(system) {
       const off = Math.max(6, Math.min(40, Math.max(pxR, showcaseR) + 5));
       row.el.classList.toggle('backdrop-anchor', isAnchor);
       items.push({
-        row, off, pxR, showcaseR, bodyX, bodyY, dCam,
+        id, row, off, pxR, showcaseR, bodyX, bodyY, dCam,
         sy: bodyY - row.h * 0.5,
         // 选中/锚点最优先，其次中心天体，再按离相机由近到远——近的先把位置占了
         pri: id === selected?.id ? -3 : (isAnchor ? -2 : row.weight < 0 ? -1 : 0),
@@ -3091,7 +3103,7 @@ export function start(system) {
       placed.push({ x1: r.left - 4, y1: r.top - 2, x2: r.right + 4, y2: r.bottom + 2 });
     }
     for (const it of items) {
-      const { row, off, pxR, showcaseR, bodyX, bodyY, sy } = it;
+      const { id, row, off, pxR, bodyX, bodyY, sy } = it;
       // 一个位置放不下就换位置，而不是直接把名字丢掉。候选从"紧贴天体"开始，
       // 依次右/左、上下错开一行；都放不下才收起（此时由更远的天体让位）。
       const dxR = off, dxL = -off - row.w;
@@ -3119,17 +3131,31 @@ export function start(system) {
       // flip 时标签在左侧、CSS row-reverse 把圆点翻到右端。之前的版本
       // 圆点固定在左端、引线却从另一侧出发，看起来就像名字和天体隔了
       // 一整行字的距离——这才是反复调偏移量都解决不了的真正原因。
-      const dotX = put.flip ? Math.round(put.x) + row.w - 9 : Math.round(put.x) + 9;
-      const dotY = put.y + row.h * 0.5;
-      const dx = bodyX - dotX, dy = bodyY - dotY;
+      // 球心锚点：直接钉在 bodyX/bodyY —— 与天体本体同一帧、同一投影，
+      // 不叠加任何标签偏移，因此任何缩放下与球心的误差恒为 0。
+      row.dot.setAttribute('cx', bodyX.toFixed(2));
+      row.dot.setAttribute('cy', bodyY.toFixed(2));
+      row.dot.style.display = '';
+      // 引线从锚点（球心）直连标签框靠近天体那一侧的边缘中点。
+      // 不再在球心方向上收短 k*半径：球心是唯一真值，收短就重新引入随
+      // 半径变化的偏移，缩放后又被放大。文字框摆多远由避让决定，引线如实连接。
+      const ex = put.flip ? Math.round(put.x) + row.w : Math.round(put.x);
+      const ey = put.y + row.h * 0.5;
+      if (labelProbe) labelProbe.push({
+        id,
+        name: row.el.querySelector('.bl-name')?.textContent,
+        bodyX: +bodyX.toFixed(2), bodyY: +bodyY.toFixed(2),
+        anchorX: +bodyX.toFixed(2), anchorY: +bodyY.toFixed(2),
+        pxR: +pxR.toFixed(2), off,
+        gap: 0, // 锚点坐标直接由 bodyX/Y 写入，误差恒为 0
+      });
+      const dx = ex - bodyX, dy = ey - bodyY;
       const len = Math.hypot(dx, dy);
       if (len < 2) { row.line.style.display = 'none'; continue; }
-      // 终点收到球体/展示物半径处，不穿进球面；小天体时几乎直达本体。
-      const k = Math.max(0, (len - Math.min(Math.max(pxR, showcaseR), 12)) / len);
-      row.line.setAttribute('x1', dotX.toFixed(1));
-      row.line.setAttribute('y1', dotY.toFixed(1));
-      row.line.setAttribute('x2', (dotX + dx * k).toFixed(1));
-      row.line.setAttribute('y2', (dotY + dy * k).toFixed(1));
+      row.line.setAttribute('x1', bodyX.toFixed(2));
+      row.line.setAttribute('y1', bodyY.toFixed(2));
+      row.line.setAttribute('x2', ex.toFixed(2));
+      row.line.setAttribute('y2', ey.toFixed(2));
       row.line.style.display = '';
     }
   }
@@ -3536,6 +3562,7 @@ export function start(system) {
       // 不依赖 visibleBodies（那只统计 byId 锚点），找出其他渲染球体的路径。
       scene,
       renderer,
+      labelProbe: () => labelProbe?.slice() ?? null,
       // OpenNGC 深空点云（仅调试）：暴露 pick(i) 让 CDP 直接验证「点中深空点 → 信息卡」链路
       openngc: {
         count: OPENNGC_META.ids.length,

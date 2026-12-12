@@ -559,20 +559,12 @@ p {
     stroke: rgba(255, 255, 255, 0.85);
     stroke-width: 1.2;
 }
-.bl-dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 5px currentColor;
-    flex: 0 0 auto;
-}
-/* 标签被避让到天体左侧时，锚点圆点必须跟着翻到靠近天体的那一端。
-   否则圆点指向反方向，看起来就是「名字和天体隔了一整行字的距离」。
-   这个圆点会被用户当成天体标记，所以它必须永远贴着天体。 */
-.bl-item.flip {
-    flex-direction: row-reverse;
-    padding: 0 6px 0 7px;
+/* 球心锚点：独立于标签框的 SVG 圆，cx/cy 直接写天体世界坐标的屏幕投影，
+   是「天体在哪」的唯一真值。标签框怎么避让都不影响它，缩放也不会偏移。 */
+.bl-anchor {
+    fill: #eaf3ff;
+    stroke: rgba(10, 16, 32, 0.85);
+    stroke-width: 1;
 }
 .bl-item.type-star { color: #fff0b8; }
 .bl-item.type-nebula { color: #ff9fc8; }

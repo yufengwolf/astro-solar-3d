@@ -96,14 +96,14 @@ const EVAL_LABELS = `(() => {
              y:(-dot(rel,up)/(z*th)*0.5+0.5)*H };
   }).filter(Boolean);
   const rows = [];
-  for (const el of document.querySelectorAll('#bodyLabels .bl-item')) {
-    if (el.style.display === 'none') continue;
-    const line = document.querySelectorAll('#bodyLabelLeads .bl-lead')[[...document.querySelectorAll('#bodyLabels .bl-item')].indexOf(el)];
-    if (!line || line.style.display === 'none') { rows.push({ noLead: true }); continue; }
-    const x2 = Math.round(parseFloat(line.getAttribute('x2')));
-    const y2 = Math.round(parseFloat(line.getAttribute('y2')));
+  // 锚点是球心的唯一真值：读 .bl-anchor 的 cx/cy，对比 orbitPositions 投影。
+  // 引线终点现在是标签框边缘，不再是球心，所以不能用 x2/y2 测贴体。
+  for (const a of document.querySelectorAll('#bodyLabelLeads .bl-anchor')) {
+    if (a.style.display === 'none') continue;
+    const ax = parseFloat(a.getAttribute('cx'));
+    const ay = parseFloat(a.getAttribute('cy'));
     let best = Infinity;
-    for (const p of pts) best = Math.min(best, Math.hypot(p.x-x2, p.y-y2));
+    for (const p of pts) best = Math.min(best, Math.hypot(p.x-ax, p.y-ay));
     rows.push({ gap: Math.round(best) });
   }
   return JSON.stringify({ visible: rows.length, noLead: rows.filter(r=>r.noLead).length,
@@ -152,13 +152,13 @@ for (const [page, focus] of [['saturn', 'saturn'], ['jupiter', 'jupiter']]) {
   const tab = await openTab(`${BASE}/${page}.html?view=all&debug=1`);
   const wide = JSON.parse((await tab.send('Runtime.evaluate', { expression: EVAL_LABELS, returnByValue: true })).result.value || '{}');
   check(`${page} 全景档大量显示卫星名字（≥20）`, wide.visible >= 20, JSON.stringify(wide));
-  check(`${page} 全景档引线都指向天体`, wide.noLead === 0 && wide.maxGap <= 14, JSON.stringify(wide));
+  check(`${page} 全景档锚点贴球心`, wide.noLead === 0 && wide.maxGap <= 14, JSON.stringify(wide));
 
   // 聚焦中心天体后仍正常显示、无异常
   await tab.send('Runtime.evaluate', { expression: `window.__astro.selectBody('${focus}')`, returnByValue: true });
   await new Promise(r => setTimeout(r, 4500));
   const near = JSON.parse((await tab.send('Runtime.evaluate', { expression: EVAL_LABELS, returnByValue: true })).result.value || '{}');
-  check(`${page} 聚焦 ${focus} 后引线仍指向天体`, near.noLead === 0 && near.maxGap <= 14, JSON.stringify(near));
+  check(`${page} 聚焦 ${focus} 后锚点仍贴球心`, near.noLead === 0 && near.maxGap <= 14, JSON.stringify(near));
   check(`${page} 无 JS 异常`, tab.errors.length === 0, tab.errors.slice(0, 2).join(' | '));
   await fetch(`${CDP}/json/close/${tab.tab.id}`); tab.ws.close();
 }
