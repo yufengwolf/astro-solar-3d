@@ -76,6 +76,23 @@ function discTexture() {
   return _discTex;
 }
 
+// 恒星光晕：真实恒星/星系的柔光精灵，也是宇宙层级页透明拾热区的载体。
+// 注意：这不是「名字贴体」那轮删掉的标签标记 sprite；名字相关一律走 DOM 标签层。
+// 2026-12-12 曾被误删（只删了定义、4 处调用还在），导致银河系与全部宇宙层级页
+// 在 start() 抛 ReferenceError 而整体空白，务必保留。
+function makeStarHalo(color, size) {
+  const mat = new THREE.SpriteMaterial({
+    map: discTexture(),
+    color,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const s = new THREE.Sprite(mat);
+  s.scale.setScalar(size);
+  return s;
+}
+
 // ---------- 深空天体「放大展示物」 ----------
 // 银河系尺度上它们只是一个点；从左侧菜单聚焦后，才在原地放大显示出"长什么样"。
 // 全部用 canvas / 几何体程序生成，不依赖外部图片，离线与静态部署都能用：
