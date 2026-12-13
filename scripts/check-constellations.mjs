@@ -12,7 +12,7 @@ import {
   CONSTELLATIONS, CELESTIAL_RADIUS,
 } from '../src/data/constellations.js';
 import {
-  makeConstellationView, isConstellationNode,
+  makeAllSkyView, makeConstellationView, isConstellationNode,
   constellationOfName, constellationOfHip, constellationOfDef,
   celestialDirection, spectralColor,
 } from '../src/systems/constellation.js';
@@ -60,11 +60,13 @@ for (const c of CONSTELLATIONS) {
   // 生产工厂：必须能直接产出可渲染配置
   try {
     const sys = makeConstellationView(c.id);
-    // bodies 只含连线端点 + 最亮星；其余星进 faintStars 背景点云
-    const edgeHips = new Set(c.edges.flat());
-    const expectBodies = c.stars.filter((s) => edgeHips.has(s.hip) || s.mag <= 2.2).length;
+    // 座内全部成员都是可点选天体：用户进来看星座，不是看几个孤立锚点。
+    const expectBodies = c.stars.length;
     if (!Array.isArray(sys.bodies) || sys.bodies.length !== expectBodies) {
       fail(`${c.id} 工厂 bodies 数量不符: ${sys.bodies?.length}/${expectBodies}`);
+    }
+    if (sys.celestial?.constellationId !== c.id || sys.celestial?.members !== expectBodies) {
+      fail(`${c.id} 星座成员元数据缺失: ${JSON.stringify(sys.celestial)}`);
     }
     if (!Array.isArray(sys.lineSegments) || sys.lineSegments.length !== c.edges.length) {
       fail(`${c.id} 工厂连线数量不符: ${sys.lineSegments.length}/${c.edges.length}`);
@@ -80,12 +82,33 @@ for (const c of CONSTELLATIONS) {
     for (const b of sys.bodies) {
       const r = Math.hypot(...b.celestialPos);
       if (Math.abs(r - CELESTIAL_RADIUS) > 1e-4) fail(`${c.id} ${b.id} 未落在天球面: ${r}`);
+      if (b.constellationId !== c.id) fail(`${c.id} ${b.id} 缺星座归属`);
     }
   } catch (e) { fail(`${c.id} 工厂抛错: ${e.message}`); }
 
   if (!isConstellationNode(c.id)) fail(`${c.id} 未注册为星座节点`);
   const node = byId(c.id);
   if (!node || node.parent !== 'sky') fail(`${c.id} 层级节点缺失或 parent 不是 sky`);
+}
+
+// 全天星空：88 个星座名标签都带入口，点击直达对应星座天球视角
+const allSky = makeAllSkyView();
+const conLinks = (allSky.skyLabels ?? []).filter((l) => l.id?.startsWith('constel:') && l.constel);
+if (conLinks.length !== 88) fail(`全天星空星座入口应为 88，实际 ${conLinks.length}`);
+for (const l of conLinks) {
+  if (l.href !== `cosmos.html?node=${l.constel}`) fail(`${l.constel} 星座入口 href 错误: ${l.href}`);
+}
+// 聚焦索引：每座都有中心方向、连线段号、成员点号；左栏点击只改当前天球
+const focusMap = allSky.constelFocus ?? {};
+if (Object.keys(focusMap).length !== 88) fail(`全天星空聚焦索引应为 88，实际 ${Object.keys(focusMap).length}`);
+for (const c of CONSTELLATIONS) {
+  const f = focusMap[c.id];
+  if (!f) { fail(`${c.id} 缺聚焦索引`); continue; }
+  if (!Array.isArray(f.center) || Math.abs(Math.hypot(...f.center) - 1) > 1e-9) {
+    fail(`${c.id} 聚焦中心非单位方向: ${f.center}`);
+  }
+  if (f.lines.length !== c.edges.length) fail(`${c.id} 聚焦连线段数不符: ${f.lines.length}/${c.edges.length}`);
+  if (f.stars.length !== c.stars.length) fail(`${c.id} 聚焦成员点数不符: ${f.stars.length}/${c.stars.length}`);
 }
 
 // 信息卡反查（真实星名 → 星座）

@@ -403,3 +403,46 @@
 **验证**：`check:all-sky` **32/32**（原球外 19 项 + 新双视角 13 项：下拉两档、球心相机锁原点/FOV65/隐藏球壳/转头、切回球外恢复、`?view=inside` 深链、220 个星名标注中可见 61）；`check:constel-names` 中英文单座标注 4 颗且无串语种；`check:cosmos-pages` 24/24、`check:home-cards` 24/24、`check:constellations` 88 座、`check:universe` 145 节点、`check:warp`、`check:deeplinks`、`check:label-on-body-pixels` 全过。截图目视：球外天球仪轮廓/双色网格清晰，球心视角呈现整片天空，猎户座约 20 个星名贴在真实星点上，无异常白斑。
 
 **教训**：等距球心与球外是两套投影，切换时不能插值相机位姿；用模式标志即时落位比"平滑飞过去"更正确。
+
+## 25. 全天星空左栏 = 当前天球的星座索引（2026-12-12）
+
+用户要求（纠正上一版理解）：左栏显示星座列表，点击**只在当前全天星空里聚焦对应星座**，不是跳到原来的平面单座页。「天体本身属于星座，不再是孤立的，用户进来是来看星座的」。
+
+**实现**：
+- `src/systems/constellation.js`：全天页新增 `constelFocus[id] = {center, lines, stars}` 索引——中心方向、该座连线段号、该座成员在 8870 星点云里的点号；星座名标签与星名标签带 `constel`，亮星 def 带 `constellationId`。单座页 `bodies` 仍是全体成员星（可点 + 信息卡 + 左栏），暗星只关常驻标签、不退回不可点背景点云。
+- `src/main.js`：新增 `focusConstellation(id)` / `clearConstellationFocus()` ——在当前天球上把相机转到该座方向（球外拉到 2R，球心只转视线）、底图连线/点云压暗到 0.12/0.16，叠加该座高亮连线与成员星点，标签层只留该座名字与成员星名，左栏高亮当前座。**全程不换页**。`goConstellation()` 只保留给非全天页信息卡的「查看星座」按钮（真正跳单座页）。左栏「全景·退出聚焦」行、Esc、点击空白都能退出并恢复原相机位姿；切换「取景范围」双视角时自动退出聚焦。
+- 点击星名标签/左栏星座行属于主动行为，不弹跨层确认；点击不属于当前聚焦座的亮星会自动退出聚焦。
+- `src/i18n.js` / `src/style.css`：新增 `navAllSkyOverview` 中英文案与全景行样式；`scripts/check-constellations.mjs` 校验 88 座聚焦索引。
+
+**验证**：新增 `scripts/check-constellation-entry-browser.mjs`（`check:constel-entry`）真实 Chrome **23/23**：左栏 89 行（88 座 + 全景）、球面 88 个可点星座名、点击左栏/球面标签均**保持 `node=allsky`**、聚焦后相机正对该座（dot=1.0000、dist=200）、高亮 18/18 连线和 168/168 成员、底图 opacity 0.12、标签只留当前座、全景行/Esc 退出并恢复 255 距离、球心视角聚焦时相机留原点只转头。回归 `check:all-sky` 32/32、`check:constel-names` 双语、`constellations` 88 座、`cosmos-pages`/`home-cards` 24/24、`deeplinks`/`universe`/`label-on-body-pixels`/`warp` 全过。
+
+**教训**：上一版把「聚焦星座」误实现成「跳到单座页」被用户纠正。全天星空的左栏是**当前视野的索引**，不是跨页导航；此类需求先区分「换页」与「换视野」。天球页点选仍严禁 `focusOn`/follow（相机必须留球心或球外，只转视线）。
+
+## 26. 星座身份视觉：星域 / 主星分级 / 球面弧线 / 身份卡（2026-12-12）
+
+用户反馈第 25 节虽然对了交互，但「连线太科学、天秤只有几根、不点也不像；亮了一堆星也没感觉；没有归属感，太粗糙」。根因有二：① Stellarium 权威边本来就稀疏（天秤 7 段、小犬 1 段），工程图式细线撑不起图案；② 聚焦时把座内 88~168 颗成员星一律画成同尺寸白点，主次被抹平。
+
+**实现**（不改权威星表、不新增连线）：
+- `src/systems/constellation.js`：为每个星座派生 `profile` —— 骨架星（连线端点 + mag≤3.2）、招牌亮星（有正式名/拜耳名的亮星，最多 5 颗）、骨架星切面凸包、稳定色相、按赤经推算的最佳观测月份。数据仍是 HYG v3.7 + Stellarium modern_iau，只是把同一份数据讲得更清楚。
+- `src/main.js`：聚焦某座时叠加四层身份视觉——① **柔光星域**：凸包三角扇递归细分到球面（否则平面弦陷进球壳被遮），顶点色羽化 + 加法混合，稀疏座也有「这一片归谁」；② **球面大圆弧**：原直线弦改为大圆插值双层发光管，重复边只渲染一次（天秤 7 段→6 条，数据仍保留 7 段）；③ **主星分级**：招牌星圆形柔光点（内核 + 光晕两层，按星等/光谱着色），普通成员只有细小冷蓝底衬；④ **星座身份卡**：右侧玻璃卡展示中文/英文座名、IAU 缩写、招牌亮星、最佳观测月份、连线与成员数。底图压暗到 0.10/0.09。
+- `src/style.css`：身份卡响应式样式（窄屏移到底部），淡入动画；卡片纳入 UI 命中区，点它不会误退出聚焦。
+- `scripts/check-constellations.mjs` / `scripts/check-constellation-entry-browser.mjs`：静态校验 profile；浏览器验证扩到 **29/29**，新增「权威边不丢、重复边渲染去重、主星与成员分级、星域真在球面上（128/384 三角而非平面 5/9 三角）、身份卡中英文完整」。
+
+**验证**：真实 Chrome 截图目视天秤与天蝎——图案可辨、心宿二有圆形柔光、星域有归属色、卡片清晰无遮挡；`check:constel-entry` 29/29、`check:all-sky` 32/32、`check:constellations` 88 座、`constel-names` 双语、`cosmos-pages`/`home-cards` 24/24、`deeplinks`/`universe`/`label-on-body-pixels`/`warp` 全过，`npm run build` 成功。
+
+**教训**：本项目渲染管线里自写 `ShaderMaterial` 的 `gl_FragColor` 不产生可见输出（星域与主星光点两次都是「对象在场景里、state 有值、像素零变化」）。改用内置 `MeshBasicMaterial` + `vertexColors` + 加法混合、内置 `PointsMaterial` + CanvasTexture 后立即生效。另：球面上填充任何折线/三角面都必须细分贴回球面，平面弦会整个埋进不透明球壳。
+
+## 27. 首页大卡片改用真实 3D 截图展示（2026-12-12）
+
+用户反馈首页吸引度不够，要求「每个大的卡片用对应内容的截屏展示，挑一个最佳视角」。
+
+**实现**：
+- 新增 `scripts/capture-home-cards.mjs`（`npm run capture:cards`）：真实 Chrome CDP 逐页打开各系统，隐藏所有 DOM 浮层（左栏/信息卡/标签/GUI/侧栏），按选定机位截图，800×450 JPEG 输出到 `static/cards/`。截图脚本把视角候选和相机距离系数写在 `SHOTS` 里，可重生成。
+- 视角经候选截图拼图逐张比对后选定：全天 = 球外天球仪全景；太阳系 = 内太阳系（太阳 + 行星 + 小行星带 + 彗星，比远景轨道图更有辨识度）；地月 0.55、火星 / 天王星 / 海王星 0.45、木星 / 土星 / 冥王星 0.55（拉近后主体够大、轨道仍完整）。全景图不拉近（避免天球被裁成局部）。
+- `src/index.html`：9 张卡片各加 `.hc-media > img`（`./cards/<id>.jpg`）；`src/style.css`：卡片改为 flex 列布局，顶部 162px 截图区 + 底部渐变融入文字区，hover 图片轻微放大提亮，Footer「进入 →」用 `margin-top:auto` 对齐。
+- `scripts/check-home-cards-browser.mjs`：在原「文案 ↔ 链接」断言外新增每卡配图 src 正确、`naturalWidth>0`、媒体区尺寸检查。
+
+**验证**：`npm run build` 成功（9 张图从 `static/cards` 进入 `dist/cards`）；真实 Chrome 首页截图目视——9 张卡片均显示各自场景，文字清晰、高度一致、无遮挡；`check:home-cards` **60/60**（中英双语），`check:all-sky` 32/32、`check:constel-entry` 29/29、`check:cosmos-pages` 24/24、`constel-names`/`deeplinks` 全过。
+
+**注意**：图片是静态生成物，改了各系统默认取景后需重跑 `npm run capture:cards` 再 build，否则卡片图与页面不一致。截图阶段隐藏了标签/UI，不能用卡片图验证标签或文字布局。
+

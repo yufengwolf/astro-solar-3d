@@ -71,6 +71,13 @@ for (const lang of ['zh', 'en']) {
         href: u.searchParams.get('node') || u.pathname.split('/').pop().replace(/\\.html$/, ''),
         name: c.querySelector('.hc-name')?.textContent || '',
         text: c.textContent || '',
+        img: c.querySelector('.hc-media img')?.getAttribute('src') || '',
+        imgReady: !!c.querySelector('.hc-media img')?.complete
+          && (c.querySelector('.hc-media img')?.naturalWidth ?? 0) > 0,
+        imgBox: (() => {
+          const r = c.querySelector('.hc-media')?.getBoundingClientRect();
+          return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null;
+        })(),
       };
     }))`);
     const want = EXPECT[lang];
@@ -80,6 +87,12 @@ for (const lang of ['zh', 'en']) {
       cards.map(c => c.href).join(','));
     for (const c of cards) {
       ok(`${lang} ${c.href} 文案匹配链接`, c.name === want[c.href], `name="${c.name}" expect="${want[c.href]}"`);
+      ok(`${lang} ${c.href} 配图存在且已加载`,
+        c.img.includes(`cards/${c.href}.jpg`) && c.imgReady,
+        `src=${c.img} ready=${c.imgReady}`);
+      ok(`${lang} ${c.href} 配图区域有尺寸`,
+        !!c.imgBox && c.imgBox.w > 100 && c.imgBox.h >= 120,
+        JSON.stringify(c.imgBox));
     }
     const stale = lang === 'zh' ? '银河系' : 'Milky Way';
     ok(`${lang} 卡片无残留${stale}文案`, !cards.some(c => c.text.includes(stale)),

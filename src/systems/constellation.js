@@ -148,10 +148,8 @@ export function starLabel(star, c, en) {
 }
 
 /**
- * 本星座在视角页里做成「可点击锚点」的星：连线端点 + 最亮的几颗。
- * 其余 mag<=6.5 的暗星只进背景点云——否则 168 颗星全做成可点球体 +
- * 168 个标签会把天蝎座糊成一团白光（实测）。这些星仍由 extraStarLabels()
- * 在真实星点旁标名，只是不进左菜单/深链清单。
+ * 星座的代表星：连线端点 + 最亮的几颗。只供深链生成器选择「值得单独
+ * 深链」的星；座内全部成员在视角页里都可点选，暗星只是默认不标名。
  * 导出给 scripts/gen-deeplinks.mjs 复用：单星深链只能指向真正可点的星，
  * 生成器与页面共用同一判定，不会随数据版本漂移。
  */
@@ -220,6 +218,115 @@ function eclipticGrid(R) {
   return segs;
 }
 
+/* ------------------------------------------------------------------ *
+ * 星座「身份感」派生数据（纯数学，不改权威连线）
+ *
+ * Stellarium modern_iau 的连线本身很稀疏（天秤 7 段、小犬 1 段），只把
+ * 这几百条线画出来像工程图，不像星座。这里从同一份星表派生出三样东西：
+ *  · skeleton / heroes：真正构成图案的骨架星与招牌亮星，用于分级渲染；
+ *  · hull：骨架星在切面上的凸包，聚焦时铺一层羽化柔光「星域」；
+ *  · hue / season：稳定的身份色与最佳观测月份，用于身份卡。
+ * 不新增星、不新增连线、不编造神话形象——只是把已有数据讲得更清楚。
+ * ------------------------------------------------------------------ */
+
+function hull2D(points) {
+  const pts = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [], upper = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
+}
+
+const MONTH_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** 星座上中天在午夜前后的月份：太阳运行到该座对面时整夜可见 */
+function bestSeason(center, zh) {
+  const ra = ((Math.atan2(center[2], center[0]) * 180 / Math.PI) + 360) % 360;
+  const sunRa = (ra / 15 + 12) % 24;              // 太阳需在星座反向
+  const m = ((Math.floor(3 + sunRa / 2) - 1) % 12) + 1;
+  const m2 = m % 12 + 1;
+  const label = zh ? `约 ${m}—${m2} 月` : `around ${MONTH_EN[m - 1]}–${MONTH_EN[m2 - 1]}`;
+  return { month: m, label };
+}
+
+/** id → 稳定色相（0..1），同一座每次打开颜色一致，不让天空像霓虹灯 */
+function constellationHue(id) {
+  let h = 2166136261;
+  for (const ch of id) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+function focusProfile(c, center) {
+  const edgeHips = new Set(c.edges.flat());
+  const skeleton = c.stars.filter((s) => edgeHips.has(s.hip) || s.mag <= 3.2);
+  const byMag = (a, b) => a.mag - b.mag;
+  const named = c.stars.filter((s) => (s.name || s.bayer || s.zhName) && s.mag <= 3.4);
+
+  // 招牌星优先取「有正式名/拜耳名的亮星」，再补最亮的连线端点，最多 5 颗。
+  // 天秤座只有 2 颗亮星，就只展示 2 颗——稀疏是真实星空的性质，不靠造假填满。
+  const heroes = [];
+  for (const s of [...named.sort(byMag), ...skeleton.filter((s) => edgeHips.has(s.hip)).sort(byMag)]) {
+    if (heroes.length >= 5) break;
+    if (!heroes.some((h) => h.hip === s.hip)) heroes.push(s);
+  }
+
+  // 切面凸包：中心方向上建正交基，把骨架方向投到平面取外包络。
+  // 用纯数组运算，保持本模块在 Node 验证脚本里可直接 import。
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+  const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  const cDir = norm(center);
+  const up = Math.abs(cDir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u = norm(cross(up, cDir));
+  const v = norm(cross(cDir, u));
+  const proj = skeleton.map((s) => {
+    const d = celestialDirection(s.ra, s.dec);
+    return { x: dot(d, u), y: dot(d, v) };
+  });
+  const hullPoints = hull2D(proj);
+  let hull = hullPoints.map((p) => norm(add(add(cDir, u, p.x), v, p.y)));
+  if (hull.length < 3) {
+    // 只有 1 条边的星座（小犬/猎犬/显微镜…）：用骨架最大角距画一个柔光小圆，
+    // 至少让「这一片属于谁」看得出来，但绝不新增连线。
+    const spread = Math.max(0.12, ...proj.map((p) => Math.hypot(p.x, p.y) * 0.8));
+    hull = Array.from({ length: 16 }, (_, i) => {
+      const a = i / 16 * Math.PI * 2;
+      return norm(add(add(cDir, u, Math.cos(a) * spread), v, Math.sin(a) * spread));
+    });
+  }
+
+  return {
+    heroes: heroes.map((s) => ({
+      hip: s.hip,
+      zh: starLabel(s, c, false),
+      en: starLabel(s, c, true),
+      mag: s.mag,
+      bayer: s.bayer || '',
+      color: spectralColor(s.spect),
+      direction: celestialDirection(s.ra, s.dec),
+    })),
+    hull,
+    skeleton: skeleton.map((s) => s.hip),
+    hue: constellationHue(c.id),
+    season: bestSeason(center, true),
+    seasonEn: bestSeason(center, false).label,
+    memberCount: c.stars.length,
+    lineCount: c.edges.length,
+  };
+}
+
 export function makeConstellationView(nodeId) {
   const c = BY_ID.get(nodeId);
   if (!c) throw new Error(`未知星座: ${nodeId}`);
@@ -228,11 +335,12 @@ export function makeConstellationView(nodeId) {
 
   const byHip = new Map(c.stars.map((s) => [s.hip, s]));
 
-  // 恒星锚点：天球是"背景"，不做真实物理球。size 只控制可见性。
+  // 星座成员全部做成可点选、带光晕的天体：用户进来看的是「这座星座」，
+  // 不是几颗孤立锚点。以前的暗星只进背景点云、点不中也查不到归属；现在
+  // 座内每一颗 HYG 星都有自己的球体/光晕、信息卡与左侧菜单条目。
+  // 仍按星等区分亮度；名字只给亮星与连线端点，暗星靠点选或菜单查看。
   const edgeHips = new Set(c.edges.flat());
-  const highlighted = anchorStarsOf(c);
-
-  const bodies = highlighted.map((s) => {
+  const bodies = c.stars.map((s) => {
     const dir = celestialDirection(s.ra, s.dec);
     const pos = dir.map((v) => v * R);
     const size = starDisplaySize(s.mag) * 0.55;   // 缩小点径，保留亮暗差别
@@ -247,6 +355,9 @@ export function makeConstellationView(nodeId) {
       size,
       color: spectralColor(s.spect),
       celestialPos: pos,
+      // 归属写进 def：信息卡/反查不再靠名字猜测，天体不再是孤立点。
+      constellationId: c.id,
+      navGroup: '星座成员',
       info: {
         星座: c.zh,
         星表编号: `HIP ${s.hip}`,
@@ -269,18 +380,10 @@ export function makeConstellationView(nodeId) {
     };
   });
 
-  // 背景星：除可点击锚点外的全部星都画成真实星点。连线端点里较暗的那些
-  // 以前既不进 bodies 也不进点云，只剩一条线的交点，现在也有可见星点承载标名。
-  const bodyHips = new Set(highlighted.map((s) => s.hip));
-  const faint = c.stars.filter((s) => !bodyHips.has(s.hip));
+  // 座内成员全部可点选，背景点云留空（避免同一颗星画两遍）。
+  const bodyHips = new Set(bodies.map((b) => Number(b.id.slice(4))));
   const faintPoints = [];
   const faintColors = [];
-  for (const s of faint) {
-    faintPoints.push(...celestialDirection(s.ra, s.dec).map((v) => v * R));
-    const col = spectralColor(s.spect);
-    const k = Math.max(0.25, 0.85 - (s.mag - 2.2) * 0.1);
-    faintColors.push(((col >> 16) & 255) / 255 * k, ((col >> 8) & 255) / 255 * k, (col & 255) / 255 * k);
-  }
 
   // 连线：Stellarium 折线路径已经转成 HIP 边对；只用本星座亮星。
   const lineSegments = [];
@@ -325,7 +428,11 @@ export function makeConstellationView(nodeId) {
     hasSun: false,
     starfield: true,
     // 天球专用：main.js 识别后走 celestialPos 定位而不是公转轨道
-    celestial: { center, radius: R, patternRadius, abbr: c.abbr, count: c.stars.length, edges: c.edges.length },
+    celestial: {
+      center, radius: R, patternRadius, abbr: c.abbr,
+      constellationId: c.id, count: c.stars.length,
+      members: bodies.length, edges: c.edges.length,
+    },
     camera: {
       explicit: true,
       position: [0, 0, 0],
@@ -338,10 +445,13 @@ export function makeConstellationView(nodeId) {
     scale: { distanceMode: 'linear' },
     lineSegments,
     celestialGrid: celestialGrid(R),
-    faintStars: { positions: faintPoints, colors: faintColors, count: faint.length },
+    faintStars: { positions: faintPoints, colors: faintColors, count: faintPoints.length / 3 },
     bodies,
-    // 更多恒星的名字贴在它们真实的星点上（纯文字，不造亮点、不进左菜单）。
-    skyLabels: extraStarLabels(c, bodyHips, en, R, 16, 4.5),
+    // 暗星没有自己的常驻标签；有正式名/拜耳名的仍在真实星点旁标出。
+    // 排除的是「已经贴着球体显示名字」的亮星，避免同一颗星两个标签。
+    skyLabels: extraStarLabels(c,
+      new Set(bodies.filter((b) => !b.noLabel).map((b) => Number(b.id.slice(4)))),
+      en, R, 16, 4.5),
     intro: en
       ? `Sky view of ${c.en}. Star positions are true J2000 directions projected onto the celestial sphere; line pattern follows Stellarium's IAU western tradition (a convention, not physical structure). Distances are not to scale.`
       : `${c.zh}天球视角：星点是真实 J2000 方向在天球上的投影，连线来自 Stellarium 西方传统星图（约定，非物理结构）。星点远近不代表真实距离。`,
@@ -372,7 +482,9 @@ export function makeAllSkyView() {
   }
   const faintPositions = [];
   const faintColors = [];
+  const hipToPoint = new Map();
   for (const s of allStars.values()) {
+    hipToPoint.set(s.hip, faintPositions.length / 3);
     faintPositions.push(...celestialDirection(s.ra, s.dec).map((v) => v * R));
     const col = spectralColor(s.spect);
     const k = Math.max(0.3, Math.min(1, 1.05 - (s.mag - 1) * 0.11));
@@ -396,6 +508,7 @@ export function makeAllSkyView() {
       size,
       color: spectralColor(s.spect),
       celestialPos: celestialDirection(s.ra, s.dec).map((v) => v * R),
+      constellationId: c.id,
       info: {
         星座: c.zh, 星表编号: `HIP ${s.hip}`,
         赤经: `${(s.ra / 15).toFixed(4)} h`, 赤纬: `${s.dec >= 0 ? '+' : ''}${s.dec.toFixed(4)}°`,
@@ -413,6 +526,8 @@ export function makeAllSkyView() {
   }
 
   // 88 座名字：放在该座连线端点的平均方向上（图案中心），纯文字、不加假亮点。
+  // 同一中心也用于「左栏点星座 → 当前天球聚焦」：只转视线/转球，不换页。
+  const centers = {};
   const skyLabels = CONSTELLATIONS.map((c) => {
     const byHip = new Map(c.stars.map((s) => [s.hip, s]));
     const hips = new Set(c.edges.flat());
@@ -424,11 +539,13 @@ export function makeAllSkyView() {
       x += a; y += b; z += d;
     }
     const len = Math.hypot(x, y, z) || 1;
+    centers[c.id] = [x / len, y / len, z / len];
     return {
       id: `constel:${c.id}`,
       name: en ? c.en : c.zh,
-      position: [x / len * R, y / len * R, z / len * R],
+      position: centers[c.id].map((v) => v * R),
       href: `cosmos.html?node=${c.id}`,
+      constel: c.id,
     };
   });
 
@@ -438,22 +555,37 @@ export function makeAllSkyView() {
   const starSkyLabels = new Map();
   for (const c of CONSTELLATIONS) {
     for (const sl of extraStarLabels(c, bodyHips, en, R, 6, 3.5)) {
-      if (!starSkyLabels.has(sl.id)) starSkyLabels.set(sl.id, sl);
+      if (!starSkyLabels.has(sl.id)) starSkyLabels.set(sl.id, { ...sl, constel: c.id });
     }
   }
 
-  // 连线：88 座全部 Stellarium 边对，一次画完。
+  // 连线：88 座全部 Stellarium 边对，一次画完。lineOwner 记录每段归属，
+  // 聚焦某座时只重画这一座的边，其余星图压暗但不消失（仍是「同一片天」）。
   const lineSegments = [];
+  const lineOwner = [];
   for (const c of CONSTELLATIONS) {
     const byHip = new Map(c.stars.map((s) => [s.hip, s]));
     for (const [a, b] of c.edges) {
       const sa = byHip.get(a), sb = byHip.get(b);
       if (!sa || !sb) continue;
+      lineOwner.push(c.id);
       lineSegments.push([
         celestialDirection(sa.ra, sa.dec).map((v) => v * R * 0.999),
         celestialDirection(sb.ra, sb.dec).map((v) => v * R * 0.999),
       ]);
     }
+  }
+
+  // 聚焦索引：中心方向 + 本座连线段号 + 本座成员在星点云里的点号。
+  // 全部是索引/方向，不复制几何；main.js 据此在当前天球上高亮与转镜。
+  const constelFocus = {};
+  for (const c of CONSTELLATIONS) {
+    constelFocus[c.id] = {
+      center: centers[c.id],
+      lines: lineSegments.map((_, i) => i).filter((i) => lineOwner[i] === c.id),
+      stars: c.stars.map((s) => hipToPoint.get(s.hip)).filter((i) => i != null),
+      profile: focusProfile(c, centers[c.id]),
+    };
   }
 
   // 天球仪相机：站在球外看向球心。用略偏 +Y/+Z 的斜俯角看，能同时看到
@@ -501,6 +633,7 @@ export function makeAllSkyView() {
     // 仅单星座页（makeConstellationView）仍锁球心转头。
     scale: { distanceMode: 'linear' },
     lineSegments,
+    constelFocus,
     celestialGrid: celestialGrid(R),
     eclipticGrid: eclipticGrid(R),
     faintStars: { positions: faintPositions, colors: faintColors, count: allStars.size },

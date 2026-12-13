@@ -8,7 +8,9 @@ import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createBody, solveKepler, orbitPoint, setCurrentExaggeration } from './bodies.js';
 import { applyScale, frameRadius, setBodyExaggeration } from './scale.js';
-import { CONSTEL_BY_ID, constellationOfDef } from './systems/constellation.js';
+import {
+  ALL_SKY_ID, CONSTEL_BY_ID, constellationOfDef,
+} from './systems/constellation.js';
 import { createCometParts, updateComet, updateCometViewport, cometGlobals } from './comet.js';
 import { buildCosmosField } from './cosmos-field.js';
 import { buildGalaxyPortrait } from './galaxy-portrait.js';
@@ -542,6 +544,9 @@ export function start(system) {
   let viewMode = system.globe ? 'globe' : (system.celestial ? 'inside' : 'normal');
   const globeView = () => viewMode === 'globe' && !!system.globe;
   const insideView = () => viewMode === 'inside';
+  // 全天星空的「当前视野聚焦星座」：只改本页相机与高亮，绝不换页。
+  let focusedConstellation = null;
+  let constelFocusPrev = null;
   let globeShell = null, globeRim = null;
 
   // 当前页面在宇宙层级树里的位置。导航条、滚轮「上浮 / 下钻」边界全部从这里取，
@@ -949,6 +954,9 @@ export function start(system) {
   // 星座天球连线：Stellarium 传统星图的 HIP 边对，已由工厂转成天球上的
   // 世界坐标点对。不做物理轨道线：这是星图约定，纯几何、不参与拾取/bloom。
   let constellationLines = null;
+  let constellationFaint = null;
+  let focusLineOverlay = null, focusPointOverlay = null;
+  let focusRegionMesh = null, focusArcGroup = null, focusStarOverlay = null;
   if (system.lineSegments?.length) {
     const pts = [];
     for (const [a, b] of system.lineSegments) pts.push(...a, ...b);
@@ -976,6 +984,7 @@ export function start(system) {
     pts.frustumCulled = false;
     pts.name = 'constellation:faint';
     scene.add(pts);
+    constellationFaint = pts;
   }
 
   // 背景点云：银河系用专用旋臂生成器；上级层级（星系群 / 超星系团 / 宇宙网）
@@ -2028,20 +2037,32 @@ export function start(system) {
     const obj = focusObjectOf(id);
     if (!def || !obj) return;
     selected = def;
+    // 全天页点了一颗不属于当前聚焦星座的亮星：退出星座聚焦，避免高亮错位。
+    if (system.id === ALL_SKY_ID && focusedConstellation
+        && def.constellationId !== focusedConstellation) clearConstellationFocus();
     if (TIERS) closeup = null;   // 换天体时清掉上一颗的特写态；点击只做定位，不自动进近照
     setActiveShowcase(id);
     highlightNav(id);
-    if (TIERS) showInfo(def);
+    // 星座页的天体不是孤立点：点选立刻给出归属信息（无需等跟随飞行落地）。
+    if (TIERS || system.celestial) showInfo(def);
 
     // 真正的相机定位放到跃迁峰值帧执行：光条拉到最亮、画面最模糊时切过去，
     // 用户看到「跃迁 → 清晰落定在该天体」，而不是镜头平移或瞬间跳变。
     const land = () => {
-      if (globeView() && def.celestialPos) {
-        // 天球仪：点一颗亮星 = 把球转到该星正对镜头，不跟随、不飞离球外。
-        const dir = new THREE.Vector3(...def.celestialPos).normalize();
-        controls.target.set(0, 0, 0);
-        camera.position.copy(dir.multiplyScalar(camera.position.length()));
-        camera.lookAt(controls.target);
+      if (system.celestial && def.celestialPos) {
+        // 天球视角：相机永远在球心 / 球外，点星只转视线，绝不飞进天球内部
+        // （focusOn 那套公转页跟随会把星座图案拆散）。
+        if (globeView()) {
+          const dir = new THREE.Vector3(...def.celestialPos).normalize();
+          controls.target.set(0, 0, 0);
+          camera.position.copy(dir.multiplyScalar(camera.position.length()));
+          camera.lookAt(controls.target);
+        } else {
+          skyDrag?.stop();
+          camera.position.set(0, 0, 0);
+          controls.target.set(...def.celestialPos);
+          camera.lookAt(controls.target);
+        }
         return;
       }
       if (TIERS) {
@@ -2057,6 +2078,305 @@ export function start(system) {
     // 点击天体只是定位、并未真正进入下一层，不播跃迁动画：直接定位。
     // 只有进入下一层（navigateWithWarp）才走跃迁 / 飞行过渡。
     land();
+  }
+
+  // 进入某座星座：只在「非全天页」的信息卡里使用——那是换到单座天球视角。
+  // 点击属于主动导航，不弹跨层确认；语言随当前界面带过去。
+  function goConstellation(id) {
+    if (!id || !CONSTEL_BY_ID.has(id)) return;
+    navigateWithWarp(`cosmos.html?node=${encodeURIComponent(id)}${isEnglishLang() ? '&lang=en' : ''}`);
+  }
+
+  // ---------- 全天星空：在当前天球上聚焦某座星座（不换页） ----------
+  // 用户要的是「左边的星座列表 = 当前这片天空的索引」：点它把镜头转到
+  // 该座方向、压暗其它星图、只高亮这一座的连线与成员星。旧的平面单座页
+  // 仍可通过信息卡按钮进入，但左栏/球面标签不再触发换页。
+  function disposeFocusObject(obj) {
+    if (!obj) return;
+    scene.remove(obj);
+    obj.traverse?.((n) => {
+      n.geometry?.dispose();
+      const m = n.material;
+      if (Array.isArray(m)) m.forEach((one) => one.dispose());
+      else m?.dispose();
+    });
+  }
+
+  // 星座身份卡：把「这是谁」直接写在画面上，而不是让用户从 88 个名字里猜。
+  // 内容全部来自同一份 HYG + Stellarium 数据，不编造神话故事。
+  function ensureConstellationCard() {
+    let card = document.getElementById('constelCard');
+    if (card) return card;
+    card = document.createElement('div');
+    card.id = 'constelCard';
+    card.innerHTML = '<div class="cc-kicker"></div><div class="cc-name"></div>'
+      + '<div class="cc-latin"></div><div class="cc-row"><span class="cc-key cc-hero-key"></span>'
+      + '<span class="cc-val cc-heroes"></span></div>'
+      + '<div class="cc-row"><span class="cc-key cc-season-key"></span>'
+      + '<span class="cc-val cc-season"></span></div>'
+      + '<div class="cc-row"><span class="cc-key cc-scale-key"></span>'
+      + '<span class="cc-val cc-scale"></span></div>'
+      + '<div class="cc-note"></div><button class="cc-exit"></button>';
+    document.body.appendChild(card);
+    card.querySelector('.cc-exit').addEventListener('click', () => clearConstellationFocus());
+    return card;
+  }
+  function fillConstellationCard(id) {
+    const card = ensureConstellationCard();
+    const c = CONSTEL_BY_ID.get(id);
+    const meta = id && system.constelFocus?.[id];
+    if (!c || !meta) { card.classList.remove('show'); return; }
+    const en = isEnglishLang();
+    const p = meta.profile;
+    const q = (sel) => card.querySelector(sel);
+    q('.cc-kicker').textContent = en ? 'CONSTELLATION IDENTITY' : '星座身份';
+    q('.cc-name').textContent = en ? c.en : c.zh;
+    q('.cc-latin').textContent = en ? c.zh : `${c.en} · ${c.abbr}`;
+    q('.cc-hero-key').textContent = en ? 'Key stars' : '招牌亮星';
+    const heroNames = p.heroes.slice(0, 3).map((h) => en ? h.en : h.zh).join(' · ');
+    q('.cc-heroes').textContent = p.heroes.length > 3
+      ? `${heroNames}${en ? ' (+' + (p.heroes.length - 3) + ')' : ' 等'}`
+      : heroNames;
+    q('.cc-season-key').textContent = en ? 'Best seen' : '最佳观测';
+    q('.cc-season').textContent = en ? p.seasonEn : p.season.label;
+    q('.cc-scale-key').textContent = en ? 'Chart' : '星图';
+    q('.cc-scale').textContent = en
+      ? `${p.lineCount} lines · ${p.memberCount} stars`
+      : `${p.lineCount} 段连线 · ${p.memberCount} 颗成员`;
+    q('.cc-note').textContent = en
+      ? 'Chart lines follow the western IAU tradition; the stars are not physically connected.'
+      : '连线是西方传统星图约定，恒星之间并不真的相连。';
+    q('.cc-exit').textContent = en ? 'Exit focus ×' : '退出聚焦 ×';
+    card.classList.add('show');
+  }
+
+  // 柔光星域：以招牌星切面凸包为轮廓，中心亮、边缘透明。
+  // 一段线只有 1~2 条的星座（天秤/小犬）也能有一整片「自己的天」。
+  function buildFocusRegion(meta, R) {
+    const hull = meta.profile.hull;
+    if (hull.length < 3) return null;
+    const radius = R * 0.9968;                 // 球壳 0.994R 之外、连线 0.999R 之内
+    // 关键：凸包三角扇若直接连直线，整片三角形是球内的弦，会被不透明球壳挡住。
+    // 递归细分到球面（边角 <0.06rad），才算真正「贴在天上」。
+    const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
+    const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const centerV = { p: norm(meta.center), a: 0.72 };
+    const hullV = hull.map((p) => ({ p: norm(p), a: 0 }));
+    const pos = [], colors = [];
+    const emit = (a, b, c) => {
+      for (const v of [a, b, c]) {
+        pos.push(v.p[0] * radius, v.p[1] * radius, v.p[2] * radius);
+        colors.push(v.a, v.a, v.a);   // 加法混合下，黑色 = 透明；用顶点色做羽化，避开自定义 shader
+      }
+    };
+    const mid = (a, b) => ({
+      p: norm(a.p.map((x, i) => (x + b.p[i]) / 2)), a: (a.a + b.a) / 2,
+    });
+    const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot3(a.p, b.p))));
+    const subdivide = (a, b, c, depth) => {
+      if (depth === 0 || Math.max(ang(a, b), ang(b, c), ang(c, a)) < 0.06) {
+        emit(a, b, c); return;
+      }
+      const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+      subdivide(a, ab, ca, depth - 1);
+      subdivide(ab, b, bc, depth - 1);
+      subdivide(ca, bc, c, depth - 1);
+      subdivide(ab, bc, ca, depth - 1);
+    };
+    for (let i = 0; i < hullV.length; i++) {
+      subdivide(centerV, hullV[i], hullV[(i + 1) % hullV.length], 4);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const tone = new THREE.Color().setHSL(0.50 + meta.profile.hue * 0.26, 0.86, 0.64);
+    const mat = new THREE.MeshBasicMaterial({
+      color: tone, vertexColors: true, transparent: true, opacity: 0.55,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+      side: THREE.DoubleSide, toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    // 轮廓：填充很淡，光靠颜色看不出「地盘」；沿凸包加一圈细柔光，
+    // 稀疏星座也能一眼看出这一片归谁，而不必虚构更多连线。
+    const ringPts = hull.map((p) => {
+      const l = Math.hypot(...p) || 1;
+      return new THREE.Vector3(p[0] / l * R * 0.9985, p[1] / l * R * 0.9985, p[2] / l * R * 0.9985);
+    });
+    const ring = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ringPts, true, 'catmullrom', 0.2),
+        hull.length * 4, R * 0.0012, 4, true),
+      new THREE.MeshBasicMaterial({
+        color: tone, transparent: true, opacity: 0.34,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+      }),
+    );
+    ring.frustumCulled = false;
+    const group = new THREE.Group();
+    group.name = 'constellation:focus-region';
+    group.add(mesh, ring);
+    return group;
+  }
+
+  // 球面大圆弧：原来是两点直连的弦，看着像工程图；改成沿球面弯曲的双层发光弧。
+  // 权威边对一条不增、一条不减，只是画法更像传统星图。
+  function buildFocusArcs(meta, R) {
+    if (!meta.lines.length) return null;
+    const group = new THREE.Group();
+    group.name = 'constellation:focus-arcs';
+    const drawn = new Set();
+    const tone = new THREE.Color().setHSL(0.50 + meta.profile.hue * 0.26, 0.82, 0.72);
+    const core = new THREE.MeshBasicMaterial({
+      color: 0xe6f9ff, transparent: true, opacity: 0.92,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    });
+    const halo = new THREE.MeshBasicMaterial({
+      color: tone, transparent: true, opacity: 0.13,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    });
+    for (const i of meta.lines) {
+      const [a, b] = system.lineSegments[i];
+      // 星图数据里存在重复边（天秤的顶边就是两条），不画两遍，否则过曝成白杠。
+      const key = [a, b].map((p) => p.map((x) => x.toFixed(3)).join(',')).sort().join('|');
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      const va = new THREE.Vector3(...a).normalize();
+      const vb = new THREE.Vector3(...b).normalize();
+      const pts = [];
+      for (let k = 0; k <= 8; k++) {
+        pts.push(va.clone().lerp(vb, k / 8).normalize().multiplyScalar(R * 0.9995));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, R * 0.0024, 4, false), core));
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, R * 0.0070, 4, false), halo));
+    }
+    group.userData.arcCount = drawn.size;
+    return group;
+  }
+
+  // 主星分级：招牌亮星 8~12px 带光晕，其余成员只有细小暗点。
+  // 之前把 88 颗星一律画成 3.4px 白点，正是「亮了一堆也没感觉」的原因。
+  let focusGlowTexture = null;
+  function focusPointTexture() {
+    if (focusGlowTexture) return focusGlowTexture;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const ctx = cv.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.22, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.22)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    focusGlowTexture = new THREE.CanvasTexture(cv);
+    return focusGlowTexture;
+  }
+  function buildFocusStars(meta, R) {
+    const group = new THREE.Group();
+    group.name = 'constellation:focus-stars';
+    const makePoints = (pos, col, size, opacity) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      if (col) geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+        size, sizeAttenuation: false, vertexColors: !!col,
+        color: col ? 0xffffff : 0x9fc4ff, map: focusPointTexture(),
+        transparent: true, opacity,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+        toneMapped: false, fog: false,
+      }));
+      pts.frustumCulled = false;
+      group.add(pts);
+      return pts;
+    };
+
+    // 普通成员：细小冷蓝点，只做底衬，不再和大牌亮星抢注意力。
+    const mp = [];
+    const src = system.faintStars?.positions ?? [];
+    for (const i of meta.stars) {
+      mp.push(src[i * 3] * 1.0005, src[i * 3 + 1] * 1.0005, src[i * 3 + 2] * 1.0005);
+    }
+    if (mp.length) makePoints(mp, null, 2.2, 0.38);
+
+    // 招牌亮星：内核 + 大光晕两层，按星等调节大小、按光谱型着色。
+    const hp = [], hc = [];
+    for (const h of meta.profile.heroes) {
+      const d = h.direction, k = R * 1.002;
+      hp.push(d[0] * k, d[1] * k, d[2] * k);
+      hc.push(((h.color >> 16) & 255) / 255, ((h.color >> 8) & 255) / 255, (h.color & 255) / 255);
+    }
+    if (hp.length) {
+      makePoints(hp, hc, 19, 0.16);   // 柔光晕
+      makePoints(hp, hc, 7.5, 0.95);  // 亮核
+    }
+    group.userData.memberCount = mp.length / 3;
+    group.userData.heroCount = hp.length / 3;
+    return group;
+  }
+
+  function clearFocusOverlay() {
+    for (const o of [focusLineOverlay, focusPointOverlay, focusRegionMesh, focusArcGroup, focusStarOverlay]) {
+      disposeFocusObject(o);
+    }
+    focusLineOverlay = null;
+    focusPointOverlay = null;
+    focusRegionMesh = null;
+    focusArcGroup = null;
+    focusStarOverlay = null;
+  }
+  function applyFocusHighlight(id) {
+    clearFocusOverlay();
+    fillConstellationCard(id);
+    if (constellationLines) constellationLines.material.opacity = id ? 0.10 : 0.52;
+    if (constellationFaint) constellationFaint.material.opacity = id ? 0.09 : 0.55;
+    const meta = id && system.constelFocus?.[id];
+    if (!meta) return;
+    const R = system.globe?.radius ?? system.celestial?.radius ?? 100;
+    focusRegionMesh = buildFocusRegion(meta, R);
+    focusArcGroup = buildFocusArcs(meta, R);
+    focusStarOverlay = buildFocusStars(meta, R);
+    for (const o of [focusRegionMesh, focusArcGroup, focusStarOverlay]) if (o) scene.add(o);
+  }
+  function syncConstellationNav() {
+    for (const row of document.querySelectorAll('#bodyNav .bn-item[data-constellation]')) {
+      row.classList.toggle('active', row.dataset.constellation === (focusedConstellation ?? ''));
+    }
+  }
+  function focusConstellation(id) {
+    const meta = system.constelFocus?.[id];
+    if (!meta) return;
+    if (!focusedConstellation) {
+      constelFocusPrev = { pos: camera.position.clone(), target: controls.target.clone() };
+    }
+    focusedConstellation = id;
+    applyFocusHighlight(id);
+    syncConstellationNav();
+    skyDrag?.stop();
+    const dir = new THREE.Vector3(...meta.center).normalize();
+    if (globeView()) {
+      controls.target.set(0, 0, 0);
+      const R = system.globe?.radius ?? 100;
+      const d = Math.max(controls.minDistance, Math.min(controls.maxDistance, R * 2));
+      camera.position.copy(dir.multiplyScalar(d));
+    } else {
+      camera.position.set(0, 0, 0);
+      controls.target.copy(dir.multiplyScalar(system.celestial?.radius ?? 100));
+    }
+    camera.lookAt(controls.target);
+  }
+  function clearConstellationFocus() {
+    if (!focusedConstellation) return;
+    focusedConstellation = null;
+    applyFocusHighlight(null);
+    syncConstellationNav();
+    skyDrag?.stop();
+    if (constelFocusPrev) {
+      camera.position.copy(constelFocusPrev.pos);
+      controls.target.copy(constelFocusPrev.target);
+      constelFocusPrev = null;
+    }
+    camera.lookAt(controls.target);
   }
 
   // 构建左侧天体快捷菜单：列出当前系统所有天体，点击即切到对应视角
@@ -2098,6 +2418,46 @@ export function start(system) {
 
     const list = document.createElement('div');
     list.className = 'bn-list';
+    // 全天星空左栏是「当前天球的星座索引」：点击只在当前 3D 天球上聚焦、
+    // 高亮该座，不跳转到旧的平面单座页。亮星退到第二组，不再抢占首屏。
+    if (system.id === ALL_SKY_ID) {
+      const head = document.createElement('div');
+      head.className = 'bn-group';
+      head.textContent = t('navConstellations', CONSTEL_BY_ID.size);
+      list.appendChild(head);
+      // 全景 = 退出聚焦，回到进入时的相机位姿。
+      const all = document.createElement('div');
+      all.className = 'bn-item type-constellation overview';
+      all.dataset.constellation = '';
+      const allDot = document.createElement('span');
+      allDot.className = 'bn-dot';
+      const allName = document.createElement('span');
+      allName.className = 'bn-name';
+      allName.textContent = t('navAllSkyOverview');
+      all.append(allDot, allName);
+      all.onclick = () => clearConstellationFocus();
+      list.appendChild(all);
+      for (const [id, c] of CONSTEL_BY_ID) {
+        const row = document.createElement('div');
+        row.className = 'bn-item type-constellation';
+        row.dataset.constellation = id;
+        const dot = document.createElement('span');
+        dot.className = 'bn-dot';
+        const name = document.createElement('span');
+        name.className = 'bn-name';
+        name.textContent = isEnglishLang() ? c.en : c.zh;
+        const abbr = document.createElement('span');
+        abbr.className = 'bn-dist';
+        abbr.textContent = c.abbr;
+        row.append(dot, name, abbr);
+        row.onclick = () => focusConstellation(id);
+        list.appendChild(row);
+      }
+      const starHead = document.createElement('div');
+      starHead.className = 'bn-group';
+      starHead.textContent = t('navBrightStars', system.bodies.length);
+      list.appendChild(starHead);
+    }
     const entries = [];
     if (system.hasSun) entries.push({ id: 'sun', name: t('nameSun'), type: 'sun' });
     for (const b of system.bodies) entries.push({ id: b.id, name: bodyName(b), type: bodyType(b), def: b });
@@ -2450,6 +2810,8 @@ export function start(system) {
   let flying = false;
   function applyView(idx) {
     stopFollow();
+    // 球外/球心是两套相机约定；切档前先退出星座聚焦，避免旧位姿污染新视角。
+    if (focusedConstellation) clearConstellationFocus();
     const view = views[idx] ?? {};
     const prevMode = viewMode;
     viewMode = view.mode ?? (system.globe ? 'globe' : system.celestial ? 'inside' : 'normal');
@@ -2583,7 +2945,11 @@ export function start(system) {
       const cBtn = document.createElement('button');
       cBtn.className = 'child-btn';
       cBtn.textContent = t('constellationBtn', label ?? constelId);
-      cBtn.onclick = () => { navigateWithWarp(`cosmos.html?node=${constelId}${isEnglishLang() ? '&lang=en' : ''}`); };
+      cBtn.onclick = () => {
+        // 全天页仍在当前天球上聚焦；其它页才跳到单座天球视角。
+        if (system.id === ALL_SKY_ID) focusConstellation(constelId);
+        else goConstellation(constelId);
+      };
       box.querySelector('.planet-info-content').appendChild(cBtn);
     }
     // 有真实球面特写的恒星：信息卡给「查看近照」按钮，点在原位放大看球（背景仍在），
@@ -2676,7 +3042,9 @@ export function start(system) {
   window.closeInfo = closeInfo;
   window.exitFocus = exitFocus;
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (follow || selected)) exitFocus();
+    if (e.key !== 'Escape') return;
+    if (focusedConstellation) clearConstellationFocus();
+    else if (follow || selected) exitFocus();
   });
   followBadge.title = document.documentElement.lang === 'zh-CN'
     ? '点击或按 Esc 退出聚焦' : 'Click or press Esc to exit focus';
@@ -2914,7 +3282,7 @@ export function start(system) {
   // 一直往外滚 30+ 格缩到 10 万光年才自动解锁；现在单击画面空白处（没点中
   // 任何天体、且鼠标几乎没移动，即不是拖拽转视角）就立刻恢复自由视野。
   const UI_HIT_SELECTOR = '#bodyNav, #planetInfo, #scaleBar, #universeNav, ' +
-    '#universeMap, #gui-container, .lang-toggle, #followBadge';
+    '#universeMap, #gui-container, #bodyLabels, #constelCard, .lang-toggle, #followBadge';
   let blankDown = null;
   window.addEventListener('mousedown', (e) => {
     if (e.target && e.target.closest && e.target.closest(UI_HIT_SELECTOR)) return;
@@ -2937,7 +3305,9 @@ export function start(system) {
     const moved = Math.hypot(e.clientX - blankDown.x, e.clientY - blankDown.y);
     blankDown = null;
     if (moved > 6) return;               // 这是拖拽转视角，不能误退出
-    if (follow || selected) exitFocus(); // 单击空白 = 一键退出聚焦
+    // 单击空白 = 一键退出聚焦：全天页先退出星座聚焦，其它页退出跟随。
+    if (focusedConstellation) clearConstellationFocus();
+    else if (follow || selected) exitFocus();
   });
 
   // ---------- 动画：真实时间驱动的开普勒运动 ----------
@@ -3151,6 +3521,12 @@ export function start(system) {
       el.setAttribute('data-id', sl.id);
       // kind:'star' 是贴着真实星点的星名；其余是星座图案名。两者都是纯文字。
       el.className = 'bl-item type-' + (sl.kind === 'star' ? 'star' : 'constellation');
+      // 球面上的星座名与左栏同一行为：在当前天球上聚焦该座，不换页。
+      if (sl.constel) {
+        el.dataset.constellation = sl.constel;
+        el.title = isEnglishLang() ? `Focus ${sl.name}` : `聚焦${sl.name}`;
+        el.addEventListener('click', (e) => { e.stopPropagation(); focusConstellation(sl.constel); });
+      }
       const text = document.createElement('span');
       text.className = 'bl-text';
       const name = document.createElement('span');
@@ -3170,6 +3546,7 @@ export function start(system) {
         el, line, node: { group: anchor },
         w: Math.max(20, el.getBoundingClientRect().width), h: 18,
         weight: 0, offOverride: sl.offOverride ?? 4,
+        constel: sl.constel ?? null,
       });
     }
     // 太阳在 hasSun 的系统里是单独建的 sunMesh，不在 system.bodies / byId 中，
@@ -3204,6 +3581,12 @@ export function start(system) {
       const n = row.node;
       // updateTierVisibility 会把不匹配档位的 group 整体隐藏，标签跟着收起
       if (n.group && !n.group.visible) { hide(row); continue; }
+      // 全天页聚焦某座时，标签层只留下这一座的星座名和成员星名，
+      // 否则 88 座名字会盖住被高亮的图案。全景时全部照常显示。
+      if (focusedConstellation) {
+        const cid = row.constel ?? n.def?.constellationId ?? null;
+        if (cid !== focusedConstellation) { hide(row); continue; }
+      }
       // 必须投影「天体本体」而不是 group：group 是轨道 pivot，公转时位置由
       // n.mesh.position / n.model.position 更新，group 本身一直停在原点附近。
       const obj = n.mesh || n.model || n.anchor || n.group;
@@ -3247,7 +3630,8 @@ export function start(system) {
         id, row, off, pxR, sphereR, bodyX, bodyY, dCam,
         sy: bodyY - row.h * 0.5,
         // 选中/锚点最优先，其次中心天体，再按离相机由近到远——近的先把位置占了
-        pri: id === selected?.id ? -3 : (isAnchor ? -2 : row.weight < 0 ? -1 : 0),
+        pri: id === `constel:${focusedConstellation}` ? -4
+          : id === selected?.id ? -3 : (isAnchor ? -2 : row.weight < 0 ? -1 : 0),
       });
     }
     // 贪心避让：选中 > 锚点 > 中心天体 > 离相机近的优先；同级按距离升序、再按纵坐标。
@@ -3319,6 +3703,7 @@ export function start(system) {
 
   // ---------- 左侧天体快捷菜单 + 顶部宇宙导航 + 底部比例尺条 + 名字标签（注入式）----------
   buildBodyNav();
+  if (system.id === ALL_SKY_ID) syncConstellationNav();
   buildBodyLabels();
   // 面包屑 / 上下级 / 宇宙地图：所有页面统一挂载，位置完全由注册表驱动
   mountUniverseNav({ currentId: currentNodeId });
@@ -3648,6 +4033,24 @@ export function start(system) {
           } : null,
           constellationLines: constellationLines
             ? constellationLines.geometry.attributes.position.count / 2 : 0,
+          // 全天页的当前星座聚焦：id + 高亮覆盖层规模 + 底图压暗程度
+          constellationFocus: {
+            id: focusedConstellation,
+            lines: focusArcGroup?.userData.arcCount ?? 0,
+            sourceLines: focusedConstellation
+              ? system.constelFocus[focusedConstellation]?.lines?.length ?? 0 : 0,
+            points: focusStarOverlay?.userData.memberCount ?? 0,
+            region: !!focusRegionMesh,
+            regionTris: focusRegionMesh?.children?.[0]?.geometry?.attributes?.position?.count / 3 ?? 0,
+            regionOpacity: focusRegionMesh?.children?.[0]?.material?.opacity ?? null,
+            regionHull: focusedConstellation
+              ? system.constelFocus[focusedConstellation]?.profile?.hull?.length ?? 0 : 0,
+            heroes: focusedConstellation
+              ? system.constelFocus[focusedConstellation]?.profile?.heroes?.length ?? 0 : 0,
+            cardVisible: document.getElementById('constelCard')?.classList.contains('show') ?? false,
+            baseOpacity: constellationLines
+              ? +constellationLines.material.opacity.toFixed(2) : null,
+          },
           celestialDirections: system.celestial
             ? [...byId.entries()].map(([id, n]) => ({
                 id,
