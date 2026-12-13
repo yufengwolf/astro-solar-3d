@@ -620,6 +620,34 @@ export function start(system) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.75;
   controls.screenSpacePanning = false;
+
+  // 滚轮缩到系统边界会问「回上层？」。用户选「停留当前视野」后，不能再把
+  // 相机钉死在 controls.maxDistance——否则继续滚动完全无效，只能切到
+  // 「全部卫星」视角换一个更远的初始机位（用户实际反馈的问题）。
+  // 取消一次 = 本次外滚不再提示，并把外边界逐级放宽到远裁剪面内；
+  // 用户往回滚到基准距离的 85% 以内才恢复提示。
+  let zoomOutStay = false;
+  let zoomOutBaseMax = controls.maxDistance;
+  const zoomOutHardMax = farPlane * 0.9;
+  function resetZoomOutStay(base = controls.maxDistance) {
+    zoomOutStay = false;
+    zoomOutBaseMax = base;
+  }
+  function extendZoomOutCeiling(first = false) {
+    const target = Math.min(
+      zoomOutHardMax,
+      Math.max(controls.maxDistance, zoomOutBaseMax) * (first ? 2.2 : 1.6),
+    );
+    if (target > controls.maxDistance * 1.01) {
+      controls.maxDistance = target;
+      if (!TIERS) {
+        camera.far = Math.max(camera.far, target * 2);
+        camera.updateProjectionMatrix();
+      }
+    }
+    zoomOutStay = true;
+  }
+
   // 天球视角：相机固定在球心，只能「转头」看不同方向（OrbitControls 的
   // rotate 是绕 target 转相机，会把相机移出球心，所以整个禁掉，用下面的
   // 独立拖拽直接改视线方向 target）。
@@ -691,6 +719,7 @@ export function start(system) {
   // system.views 定义若干"框到哪一层"的预设，GUI 下拉切换。
   const views = system.views ?? [];
   fitCamera(system, camera, controls, system.camera?.frameTo ?? 'auto');
+  resetZoomOutStay(controls.maxDistance);
   let homePosition = camera.position.toArray();
 
   // ---------- 后处理 ----------
@@ -772,6 +801,8 @@ export function start(system) {
   // 银盘尺度的背景对象：聚焦深空天体特写时要整体藏掉，否则近距离下
   // sizeAttenuation 会把每个恒星点放大成满屏彩色圆斑。
   let galaxyField = null;
+  // 可观测宇宙视界球光边的缓存引用（getObjectByName 只查一次，呼吸动画每帧用）
+  let universeRim = null, universeRim2 = false;
   let galaxyGlow = null;
   let portrait = null;
   const distantGalaxyObjs = [];
@@ -829,6 +860,15 @@ export function start(system) {
           .multiplyScalar(def.barycenter ? 0.18 : 0.26);
         node.mesh.material = new THREE.MeshBasicMaterial({ color: c });
         node.mesh.material.toneMapped = false;
+        // 可观测宇宙页的 9 座下级结构：核心仍是暗点，但罩一圈按各自主题色
+        // 上色的低强度光晕，让「这是哪里、能点进去哪座」一眼可辨。
+        // 尺寸克制（~1-2 场景单位）+ opacity 0.5，不回到 22 颗叠成白球的旧病。
+        if (def.navHalo && !def.barycenter) {
+          const h = makeStarHalo(def.navHalo.color, def.navHalo.size);
+          h.material.opacity = 0.5;
+          node.group.add(h);
+          node.navHalo = h;
+        }
         // 质心连球壳描边都去掉：纯暗色小点靠标签/热区定位，彻底不像天体。
         if (def.barycenter) node.mesh.material.wireframe = true;
       } else {
@@ -2845,6 +2885,7 @@ export function start(system) {
       ? (view.camera?.minZoom ?? system.camera?.minZoom ?? 0.05)
       : insideView() ? 0 : Math.max(0.05, system.bodies[0].size * 0.3);
     controls.maxDistance = pose.maxDistance;
+    resetZoomOutStay(pose.maxDistance);
     homePosition = pose.pos.toArray();
     homeVec.copy(pose.pos);
     flyPos.copy(pose.pos);
@@ -3134,6 +3175,9 @@ export function start(system) {
         settled = true;
         if (navConfirmEl) { navConfirmEl.remove(); navConfirmEl = null; }
         document.removeEventListener('keydown', onKey);
+        // 选「停留」= 用户只想继续看本系统。放宽外边界并抑制重复提示，
+        // 让接下来的滚轮真的能把镜头拉远，而不是卡在 maxDistance 上。
+        if (!ok && dir < 0) extendZoomOutCeiling(true);
         resolve(ok);
       };
       const name = targetLevelName(url, dir);
@@ -3383,6 +3427,20 @@ export function start(system) {
     // 并随它共转，刚体自转不会把近邻恒星甩出画面，反而是更自然的动态背景。
     if (galaxyGroup && !paused && (!TIERS || currentTier === 0 || follow)) {
       galaxyGroup.rotation.y += dtSec * (system.galaxy?.rotateSpeed ?? 0.006);
+    }
+
+    // 可观测宇宙：视界球光边与导航锚点光晕做极慢呼吸，静止画面也有生命感。
+    // 只改 opacity，不改几何/相机，不影响拾取与档位；paused 时冻结。
+    if (system.universeNodeId === 'universe' && galaxyField && !paused) {
+      // 约 11 秒一个周期，慢到不抢画面，又能让静止视图有轻微生命感。
+      const breath = 0.5 + 0.5 * Math.sin(performance.now() * 0.00055);
+      if (universeRim === null && galaxyField.getObjectByName) {
+        universeRim = galaxyField.getObjectByName('universe:limb') ?? false;
+        universeRim2 = galaxyField.getObjectByName('universe:limb2') ?? false;
+      }
+      // 低亮度、窄幅呼吸：光边存在但不抢宇宙网，采样间隔内仍有可检出的起伏。
+      if (universeRim) universeRim.material.opacity = 0.12 + breath * 0.20;
+      if (universeRim2) universeRim2.material.opacity = 0.06 + breath * 0.12;
     }
 
     if (sunMesh) sunMesh.rotateY(((2 * Math.PI) / (609.12 / 24)) * dtDays);
@@ -3926,6 +3984,10 @@ export function start(system) {
     // 否则一次穿越会被连续滚轮打断、叠加成多次跳变。
     if (warp.active) return;
     const d = camera.position.distanceTo(controls.target);
+    // 用户往回缩到基准机位内侧，视为新一轮观察：恢复跨层确认。
+    if (zoomOutStay && e.deltaY < 0 && d < zoomOutBaseMax * 0.85) {
+      resetZoomOutStay(zoomOutBaseMax);
+    }
     if (TIERS) {
       // 跟随态：固定倍率的连续对数缩放。缩放跟「周围有没有邻居」完全无关 ——
       // 三维背景里的远处天体一直都在，1 / 10 / 100 光年想停就停，不跳档。
@@ -3960,12 +4022,16 @@ export function start(system) {
       } else if (e.deltaY > 0 && d >= controls.maxDistance * 0.985) {
         // 往外滚到本档最外边界才切回上一档，沿用既有 zoomOutTo「到顶即退出」约定。
         if (currentTier > 0) warpToTier(currentTier - 1);
-        else if (zoomOutUrl) navigateWithWarp(zoomOutUrl, null, -1, true);
+        else if (zoomOutUrl) {
+          if (zoomOutStay) extendZoomOutCeiling(false);
+          else navigateWithWarp(zoomOutUrl, null, -1, true);
+        }
       }
       return;
     }
     if (zoomOutUrl && d >= controls.maxDistance * 0.985 && e.deltaY > 0) {
-      navigateWithWarp(zoomOutUrl, null, -1, true);
+      if (zoomOutStay) extendZoomOutCeiling(false);
+      else navigateWithWarp(zoomOutUrl, null, -1, true);
     }
   }, { passive: true });
 
@@ -4009,6 +4075,11 @@ export function start(system) {
           warpFlying: warp.flying,
           camera: camera.position.toArray(),
           target: controls.target.toArray(),
+          zoomBounds: {
+            max: +controls.maxDistance.toFixed(2),
+            base: +zoomOutBaseMax.toFixed(2),
+            stay: zoomOutStay,
+          },
           // 恒星近景 LOD：真实浏览器 / CDP 用来验证「大档零球、特写唯一球」
           portraitCount: starPortraits.size,
           tierIndex: currentTier,
@@ -4078,6 +4149,25 @@ export function start(system) {
           fieldPoints: (galaxyField
             ? (() => { let n = 0; galaxyField.traverse((o) => { if (o.isPoints) n += o.geometry.attributes.position.count; }); return n; })()
             : 0),
+          // 可观测宇宙视觉验收：光边 / 细丝 / CMB 与主题色光晕是否建出来。
+          // circles 保留为 0 断言——大圆参考线已按用户要求移除。
+          // 呼吸动画直接改 opacity，可被采样。
+          universeVisuals: (() => {
+            if (system.universeNodeId !== 'universe' || !galaxyField) return null;
+            const find = (n) => galaxyField.getObjectByName(n) ?? null;
+            let circles = 0;
+            galaxyField.traverse((o) => { if (o.name === 'universe:great-circle') circles++; });
+            return {
+              limb: !!find('universe:limb'),
+              limbOpacity: find('universe:limb')?.material?.opacity ?? null,
+              circles,
+              webThreads: find('universe:web')?.userData?.webThreads ?? 0,
+              webSegments: find('universe:web-lines')?.userData?.webSegments ?? 0,
+              cmb: !!find('universe:cmb'),
+              navHalos: [...byId.values()].filter((n) => !!n.navHalo).length,
+              rotateSpeed: system.galaxy?.rotateSpeed ?? 0,
+            };
+          })(),
           // 目录点云（HYG 星场 / OpenNGC 深空）按名字前缀识别：本该只出现在
           // 银河系本地星场页。上层 cosmos 页此数组应为空，用来验证点球不再串场。
           catalogClouds: (galaxyGroup

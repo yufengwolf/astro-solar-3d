@@ -139,6 +139,11 @@ function anchorDef(m, node, navGroup, pos, isFocus, navMode = false) {
     navGroup: en ? ({ 下级层级: 'Child levels', 上级层级: 'Parent level', 同级层级: 'Sibling levels', 真实成员: 'Catalog members' }[navGroup] ?? navGroup) : navGroup,
     star: true,
     noStarGlow: true,
+    // 可观测宇宙页的下级结构：核心仍是暗点（避免回到「拉尼亚大白球」），
+    // 但挂一圈按各自 accent 上色的克制光晕，让 9 座结构一眼分得清、有归属感。
+    navHalo: node.kind === 'universe' && navGroup === '下级层级'
+      ? { color: m.accent ?? m.color ?? 0xffffff, size: 1.15 + v.weight * 1.1 }
+      : null,
     // fixedSize 必须给：applyScale() 对每个天体都会重算 def.size，
     // 没有 fixedSize 就按「无 realRadiusKm 的参考天体」兜成默认 6.4 场景单位，
     // 那会直接把每个星系画成横跨几百像素的大白球。size 同时给，供 createBody 用。
@@ -560,7 +565,11 @@ export function makeCosmosSystem(nodeId) {
       seed: node.seed ?? 7,
       pointSize: kindsWeb ? 0.22 : 0.15,
       scaleKpc: 1,
-      rotateSpeed: 0,          // 大尺度结构不该自转，否则小档会漂走
+      // 大尺度结构本身不该自转，但可观测宇宙是「观察者视角的视界球」，
+      // 给极缓慢的整体转动（约 5 分钟一圈）+ 光晕呼吸，才有沉浸感。
+      // 锚点同城挂进 galaxyGroup，会一起转，不会与纤维结点错位；
+      // 其他层级维持 0，小档不会漂走。
+      rotateSpeed: node.kind === 'universe' ? 0.0022 : 0,
       glow: false,             // 银盘柔光不适用于宇宙网 / 星系肖像
       diskRadiusKpc: 15,
       radius: portrait ? 22 : 15,

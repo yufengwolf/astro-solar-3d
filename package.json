@@ -79,7 +79,10 @@
     "check:label-center": "node scripts/check-label-on-body-pixels.mjs",
     "check:label-on-body-pixels": "node scripts/check-label-on-body-pixels.mjs",
     "check:cosmos-pages": "node scripts/check-cosmos-pages-browser.mjs",
+    "check:universe-visual": "node scripts/check-universe-visual-browser.mjs",
     "check:home-cards": "node scripts/check-home-cards-browser.mjs",
+    "check:home-veil": "node scripts/check-home-warp-veil-browser.mjs",
+    "check:zoom-out-stay": "node scripts/check-zoom-out-stay-browser.mjs",
     "check:all-sky": "node scripts/check-all-sky-browser.mjs",
     "check:warp-zoom-pace": "node scripts/check-warp-zoom-pace-browser.mjs"
   },

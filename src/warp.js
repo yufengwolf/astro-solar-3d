@@ -396,6 +396,9 @@ const FLAG = 'astroWarpIn';
 const OUT_MS = 5000;
 
 /** 后台预热目标页资源：HTML 里的 modulepreload / stylesheet 全部 fetch 进缓存。
+ *  首页的共享侧栏 rail.js 是 JS 动态注入的远程脚本（qr-art 同款 async 加载），
+ *  静态正则抓不到，需显式补上——否则跃迁回首页后侧栏还要现场远程下载。
+ *  跨域资源用 no-cors + omit，避免 same-origin 凭据触发 CORS 失败。
  *  返回 Promise，调用方据预热耗时动态调整出场动画时长——加载越久，动画放得越慢。 */
 function prewarm(url) {
   if (typeof fetch !== 'function') return Promise.resolve();
@@ -406,7 +409,21 @@ function prewarm(url) {
       const base = new URL(url, location.href);
       const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)]
         .map((m) => new URL(m[1], base).href);
-      return Promise.all(assets.map((u) => fetch(u, { credentials: 'same-origin' }).catch(() => {})));
+      // 首页 rail.js 由内联脚本动态写入 s.src="...rail.js"，正则匹配不到属性，
+      // 但字符串里确有该 URL，直接按源取出来预热。
+      if (/yufeng-8x3\.pages\.dev\/rail\.js/.test(html)) {
+        for (const m of html.matchAll(/["'](https:\/\/yufeng-8x3\.pages\.dev\/rail\.(?:js|css))["']/g)) {
+          assets.push(m[1]);
+        }
+      }
+      const warm = (u) => {
+        let cross = false;
+        try { cross = new URL(u, location.href).origin !== location.origin; } catch { /* 忽略 */ }
+        return fetch(u, cross
+          ? { mode: 'no-cors', credentials: 'omit' }
+          : { credentials: 'same-origin' }).catch(() => {});
+      };
+      return Promise.all(assets.map(warm));
     })
     .catch(() => { /* 预热失败不影响导航，只是首帧慢一点 */ });
 }
